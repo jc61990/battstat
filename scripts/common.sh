@@ -158,6 +158,15 @@ npm_install() {
   info "Installing Node.js dependencies..."
   cd "$APP_DIR"
 
+  # Native modules are tied to the Node ABI. If Node changed (e.g. OS upgrade),
+  # wipe node_modules so everything is rebuilt cleanly.
+  local nv_file="$APP_DIR/node_modules/.node-abi"
+  local nv_now; nv_now="$(node -p 'process.versions.modules')"
+  if [ -d "$APP_DIR/node_modules" ] && [ "$(cat "$nv_file" 2>/dev/null)" != "$nv_now" ]; then
+    warn "Node.js version changed (ABI $nv_now) -- rebuilding node_modules"
+    rm -rf "$APP_DIR/node_modules"
+  fi
+
   # Show output but suppress the noisy funding/audit lines
   if ! npm install --omit=dev 2>&1 \
       | grep -v "^npm warn" \
@@ -168,6 +177,9 @@ npm_install() {
     exit 1
   fi
 
+  # Refresh within-range versions so security fixes are picked up (no lockfile)
+  npm update --omit=dev >/dev/null 2>&1 || true
+  echo "$nv_now" > "$nv_file"
   success "Dependencies installed"
 }
 

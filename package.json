@@ -1,6 +1,6 @@
 {
   "name": "battstat",
-  "version": "1.8.6",
+  "version": "1.8.7",
   "description": "UPS Battery Health Monitor with SNMPv3",
   "main": "server.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "node --watch server.js"
   },
   "dependencies": {
-    "better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^12.11.1",
     "express": "^5.2.1",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",

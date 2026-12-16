@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.8.6**
+**Current version: 1.8.7**
 
 ---
 
@@ -272,6 +272,10 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.8.7
+- Fix: upgrade failed with `NODE_MODULE_VERSION` mismatch after an OS/Node upgrade. `upgrade.sh`/`install.sh` now detect a Node ABI change, rebuild `node_modules` from scratch, and run `npm update` so security fixes within semver ranges are applied.
+- Security: `better-sqlite3` ^12.11.1 (supports Node 20-26, prebuilt/compilable on current Node). Requires the 1.8.6 `nodemailer` fix as well.
 
 ### 1.8.6
 - Security: upgraded `nodemailer` to ^10.6.7, fixing 12 advisories (SMTP credential disclosure via DNS cache, addressparser DoS/recipient-parsing flaws, DKIM and SMTP reply-parsing DoS). `npm audit --omit=dev` reports 0 vulnerabilities.
