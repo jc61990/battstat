@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.8.5**
+**Current version: 1.8.6**
 
 ---
 
@@ -272,6 +272,10 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.8.6
+- Security: upgraded `nodemailer` to ^10.6.7, fixing 12 advisories (SMTP credential disclosure via DNS cache, addressparser DoS/recipient-parsing flaws, DKIM and SMTP reply-parsing DoS). `npm audit --omit=dev` reports 0 vulnerabilities.
+- Run `npm install --omit=dev` (upgrade.sh does this) after pulling.
 
 ### 1.8.5
 - Fix: Excel export button did nothing. The SheetJS library was loaded from a CDN, which the app's Content-Security-Policy (`script-src 'self'`) blocks. Replaced with a small built-in dependency-free `.xlsx` writer (`public/xlsx-lite.js`) served from the app itself: no external requests, no third-party code (the old SheetJS 0.18.5 also carried known CVEs). Exports keep the same columns, add a bold frozen header row, and auto-fit column widths.
