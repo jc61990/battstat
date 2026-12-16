@@ -186,6 +186,7 @@ fi
 
 # -- Step 4/6: npm install -----------------------------------------------------
 header "Step 4/6: Install dependencies"
+ensure_dependencies
 ensure_build_tools
 npm_install
 fix_permissions

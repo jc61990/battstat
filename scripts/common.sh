@@ -48,6 +48,44 @@ detect_distro() {
   info "Detected: ${DISTRO} (${PKG_MGR})"
 }
 
+# -- System dependency check --------------------------------------------------
+# Runs on every install/upgrade. Installs anything missing (git, curl, rsync,
+# openssl, sqlite3 CLI) and verifies Node 18+ and npm. Build tools are handled
+# by ensure_build_tools.
+ensure_dependencies() {
+  detect_distro
+  info "Checking system dependencies..."
+  local pkgs=() cmd
+  for cmd in git curl rsync openssl sqlite3; do
+    command -v "$cmd" &>/dev/null || pkgs+=("$cmd")
+  done
+
+  if [ "${#pkgs[@]}" -gt 0 ]; then
+    warn "Missing: ${pkgs[*]}"
+    local inst=()
+    for cmd in "${pkgs[@]}"; do
+      case "$DISTRO:$cmd" in
+        debian:sqlite3) inst+=("sqlite3") ;;
+        fedora:sqlite3|rhel:sqlite3) inst+=("sqlite") ;;
+        *) inst+=("$cmd") ;;
+      esac
+    done
+    case "$DISTRO" in
+      debian) apt-get install -y "${inst[@]}" ;;
+      *)      "${PKG_MGR}" install -y "${inst[@]}" ;;
+    esac
+    for cmd in "${pkgs[@]}"; do
+      command -v "$cmd" &>/dev/null || { error "Could not install $cmd"; exit 1; }
+    done
+  fi
+
+  command -v node &>/dev/null || { error "Node.js not found (run install.sh)"; exit 1; }
+  local nv; nv=$(node -p "process.versions.node.split('.')[0]")
+  [ "$nv" -ge 18 ] || { error "Node.js 18+ required (found $(node -v))"; exit 1; }
+  command -v npm &>/dev/null || { error "npm not found"; exit 1; }
+  success "Dependencies OK (node $(node -v), npm $(npm -v))"
+}
+
 # -- Build tools ---------------------------------------------------------------
 # better-sqlite3 and ldapjs compile native C++ addons during npm install.
 # On a minimal server image the compiler toolchain is often absent.

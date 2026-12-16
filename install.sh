@@ -37,6 +37,7 @@ else
 fi
 
 mkdir -p "$DATA_DIR"
+ensure_dependencies
 ensure_build_tools
 npm_install
 fix_permissions
