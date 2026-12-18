@@ -506,14 +506,15 @@ module.exports = {
     return ids.length > 0 ? ids : null;
   },
 
-  autoFillBatteryInstalled(deviceId, dateStr) {
+  autoFillBatteryInstalled(deviceId, dateStr, override) {
     if (!dateStr) return;
     // Validate it looks like a date before writing (YYYY-MM-DD or similar)
     if (!/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return;
-    // Fill when blank, or refresh when the current value came from SNMP (e.g. battery replaced).
-    // Dates entered manually are never overwritten.
+    // override=true (APC): the UPS date always wins, even over a manually entered date.
+    // otherwise (Tripp Lite): fill when blank, or refresh a value that itself came from SNMP.
+    const guard = override ? '' : " AND (battery_installed IS NULL OR battery_installed='' OR battery_installed_source='snmp')";
     db.prepare(
-      "UPDATE devices SET battery_installed=?, battery_installed_source='snmp', updated_at=unixepoch() WHERE id=? AND battery_installed != ? AND (battery_installed IS NULL OR battery_installed='' OR battery_installed_source='snmp')"
+      "UPDATE devices SET battery_installed=?, battery_installed_source='snmp', updated_at=unixepoch() WHERE id=? AND (battery_installed IS NULL OR battery_installed != ?)" + guard
     ).run(dateStr, deviceId, dateStr);
   },
 

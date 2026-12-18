@@ -419,6 +419,7 @@ function parseVarbinds(varbinds, vendor) {
     batt_run_time:    rt !== null ? Math.floor(rt / 6000) : null,
     batt_replace_date: get(OID.apcBattReplaceDate) || null,
     battery_installed_snmp: parseDeviceDate(get(OID.apcBattLastReplace)),
+    battery_installed_override: true,   // APC: UPS date is authoritative
     input_voltage:    getInt(OID.apcInputVoltage),
     output_voltage:   getInt(OID.apcOutputVoltage),
     output_load:      getInt(OID.apcOutputLoad),
@@ -581,7 +582,7 @@ async function runPollCycle() {
         if (part) autoFillPartNumber(device.id, part);
       }
       if (data.reachable && data.battery_installed_snmp) {
-        autoFillBatteryInstalled(device.id, data.battery_installed_snmp);
+        autoFillBatteryInstalled(device.id, data.battery_installed_snmp, !!data.battery_installed_override);
       }
       results.push({ device_id: device.id, device_name: device.name, ...data });
     }
@@ -622,7 +623,7 @@ function pollSingleDevice(deviceId) {
       if (part) autoFillPartNumber(device.id, part);
     }
     if (data.reachable && data.battery_installed_snmp) {
-      autoFillBatteryInstalled(device.id, data.battery_installed_snmp);
+      autoFillBatteryInstalled(device.id, data.battery_installed_snmp, !!data.battery_installed_override);
     }
     broadcast('poll_complete', [{ device_id: device.id, device_name: device.name, ...data }]);
     return data;
