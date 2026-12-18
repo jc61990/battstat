@@ -242,6 +242,14 @@ apply(17, 'add_age_alerted_at', (db) => {
   if (!cols.includes('age_alerted_at')) db.exec('ALTER TABLE alert_state ADD COLUMN age_alerted_at INTEGER');
 });
 
+apply(18, 'add_battery_installed_source', (db) => {
+  const cols = db.prepare('PRAGMA table_info(devices)').all().map(c => c.name);
+  if (!cols.includes('battery_installed_source'))
+    db.exec("ALTER TABLE devices ADD COLUMN battery_installed_source TEXT NOT NULL DEFAULT ''");
+  // Existing non-empty dates were entered by hand -- keep them protected
+  db.exec("UPDATE devices SET battery_installed_source='manual' WHERE battery_installed != '' AND battery_installed_source=''");
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.8.8**
+**Current version: 1.9.0**
 
 ---
 
@@ -272,6 +272,13 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.9.0
+- Battery installed date is now auto-updated over SNMP for APC (`upsBasicBatteryLastReplaceDate`, 1.3.6.1.4.1.318.1.1.1.2.1.3.0, `mm/dd/yy` or `mm/dd/yyyy`) as well as Tripp Lite NMC5.
+- When a battery is replaced and the UPS date is updated, BattStat picks up the new date on the next poll (also resets the battery-age alert timing).
+- Dates entered manually in BattStat are never overwritten. Clear the field in the device editor to hand control back to SNMP.
+- Placeholder/invalid/future dates reported by the UPS (e.g. `00/00/00`) are ignored.
+- Migration 18: `devices.battery_installed_source` (`snmp` / `manual`). Existing dates are marked manual.
 
 ### 1.8.8
 - Added a system dependency check to `install.sh` and `upgrade.sh`, run on every install/upgrade. It installs anything missing (git, curl, rsync, openssl, sqlite3 CLI) and verifies Node 18+ and npm before continuing.

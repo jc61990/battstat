@@ -289,8 +289,12 @@ module.exports = {
     return this.getDevice(r.lastInsertRowid);
   },
   updateDevice(id, f) {
-    db.prepare('UPDATE devices SET site_id=?,name=?,ip=?,floor=?,serial=?,model=?,part_number=?,battery_installed=?,notes=?,snmp_version=?,updated_at=unixepoch() WHERE id=?')
-      .run(f.site_id,f.name,f.ip,f.floor||'',f.serial||'',f.model||'',f.part_number||'',f.battery_installed||'',f.notes||'',f.snmp_version||'auto',id);
+    // A hand-entered date is protected from SNMP overwrite; clearing it re-enables SNMP auto-fill
+    const prev = db.prepare('SELECT battery_installed, battery_installed_source FROM devices WHERE id=?').get(id) || {};
+    const bi = f.battery_installed || '';
+    const src = !bi ? '' : (bi === (prev.battery_installed || '') ? (prev.battery_installed_source || 'manual') : 'manual');
+    db.prepare('UPDATE devices SET site_id=?,name=?,ip=?,floor=?,serial=?,model=?,part_number=?,battery_installed=?,notes=?,snmp_version=?,battery_installed_source=?,updated_at=unixepoch() WHERE id=?')
+      .run(f.site_id,f.name,f.ip,f.floor||'',f.serial||'',f.model||'',f.part_number||'',f.battery_installed||'',f.notes||'',f.snmp_version||'auto',src,id);
     return this.getDevice(id);
   },
   deleteDevice(id) { return db.prepare('DELETE FROM devices WHERE id=?').run(id); },
@@ -470,7 +474,7 @@ module.exports = {
   },
 
   // Auto-fill battery_installed date from SNMP if the field is currently blank.
-  // Only Tripp Lite NMC5 returns a last-replaced date via SNMP.
+  // APC (upsBasicBatteryLastReplaceDate) and Tripp Lite NMC5 report a last-replaced date.
   // Role-based site access control
   getRoleSiteIds(roleId) {
     const rows = db.prepare('SELECT site_id FROM site_role_access WHERE role_id=?').all(roleId);
@@ -497,9 +501,11 @@ module.exports = {
     if (!dateStr) return;
     // Validate it looks like a date before writing (YYYY-MM-DD or similar)
     if (!/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return;
+    // Fill when blank, or refresh when the current value came from SNMP (e.g. battery replaced).
+    // Dates entered manually are never overwritten.
     db.prepare(
-      "UPDATE devices SET battery_installed=?, updated_at=unixepoch() WHERE id=? AND (battery_installed IS NULL OR battery_installed='')"
-    ).run(dateStr, deviceId);
+      "UPDATE devices SET battery_installed=?, battery_installed_source='snmp', updated_at=unixepoch() WHERE id=? AND battery_installed != ? AND (battery_installed IS NULL OR battery_installed='' OR battery_installed_source='snmp')"
+    ).run(dateStr, deviceId, dateStr);
   },
 
   updateAlertStateField(deviceId, field, value) {

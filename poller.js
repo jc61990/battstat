@@ -30,6 +30,7 @@ const OID = {
   apcBattTempC:       '1.3.6.1.4.1.318.1.1.1.2.2.2.0',
   apcBattRunTime:     '1.3.6.1.4.1.318.1.1.1.2.2.3.0',
   apcBattReplaceDate: '1.3.6.1.4.1.318.1.1.1.2.2.21.0',
+  apcBattLastReplace: '1.3.6.1.4.1.318.1.1.1.2.1.3.0',   // upsBasicBatteryLastReplaceDate mm/dd/yy[yy]
   apcInputVoltage:    '1.3.6.1.4.1.318.1.1.1.3.2.1.0',
   apcOutputVoltage:   '1.3.6.1.4.1.318.1.1.1.4.2.1.0',
   apcOutputLoad:      '1.3.6.1.4.1.318.1.1.1.4.2.3.0',
@@ -95,6 +96,23 @@ const OID = {
   tlSelfTestDate:       '1.3.6.1.4.1.850.1.1.3.1.3.1.4.1.3.1.1', // STRING date
   tlLastXferReason:     '1.3.6.1.4.1.850.1.1.3.1.3.2.1.1.2.1',   // INTEGER transfer reason
 };
+
+// Normalise device-reported dates (mm/dd/yy, mm/dd/yyyy or ISO) to YYYY-MM-DD.
+// Returns null for blank/placeholder/implausible values (e.g. 00/00/00, future dates).
+function parseDeviceDate(raw) {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim();
+  let y, m, d, x;
+  if ((x = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s))) {
+    m = +x[1]; d = +x[2]; y = +x[3]; if (x[3].length === 2) y += 2000;
+  } else if ((x = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) {
+    y = +x[1]; m = +x[2]; d = +x[3];
+  } else return null;
+  if (y < 2000 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1 || dt > new Date()) return null;
+  return dt.toISOString().slice(0, 10);
+}
 
 // ── Replacement battery part number lookup ────────────────────────────────────
 // Keyed on substrings of the SNMP model string (lowercase). First match wins.
@@ -270,7 +288,7 @@ function oidListForVendor(vendor) {
   // APC (default)
   return [OID.sysDescr, OID.sysName,
     OID.apcBattCapacity, OID.apcBattStatus, OID.apcBattTempC,
-    OID.apcBattRunTime, OID.apcBattReplaceDate,
+    OID.apcBattRunTime, OID.apcBattReplaceDate, OID.apcBattLastReplace,
     OID.apcInputVoltage, OID.apcOutputVoltage, OID.apcOutputLoad,
     OID.apcModel, OID.apcSerial, OID.apcFirmware,
     OID.apcInputFrequency, OID.apcOutputCurrent, OID.apcOutputFrequency,
@@ -352,7 +370,7 @@ function parseVarbinds(varbinds, vendor) {
       })(),
       transfer_count:   null, // not available on Tripp Lite NMC5
       // Not saved to poll_results -- used by poller to auto-fill device.battery_installed
-      battery_installed_snmp: get(OID.tlLastReplaceDate) || null,
+      battery_installed_snmp: parseDeviceDate(get(OID.tlLastReplaceDate)),
     };
   }
 
@@ -400,6 +418,7 @@ function parseVarbinds(varbinds, vendor) {
     batt_temperature: getInt(OID.apcBattTempC),
     batt_run_time:    rt !== null ? Math.floor(rt / 6000) : null,
     batt_replace_date: get(OID.apcBattReplaceDate) || null,
+    battery_installed_snmp: parseDeviceDate(get(OID.apcBattLastReplace)),
     input_voltage:    getInt(OID.apcInputVoltage),
     output_voltage:   getInt(OID.apcOutputVoltage),
     output_load:      getInt(OID.apcOutputLoad),
