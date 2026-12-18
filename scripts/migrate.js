@@ -250,6 +250,19 @@ apply(18, 'add_battery_installed_source', (db) => {
   db.exec("UPDATE devices SET battery_installed_source='manual' WHERE battery_installed != '' AND battery_installed_source=''");
 });
 
+apply(19, 'encrypt_stored_credentials', (db) => {
+  const { encrypt } = require('../secrets');
+  const enc = (table, cols) => {
+    const row = db.prepare(`SELECT * FROM ${table} WHERE id=1`).get();
+    if (!row) return;
+    const set = cols.map(c => `${c}=?`).join(',');
+    db.prepare(`UPDATE ${table} SET ${set} WHERE id=1`).run(...cols.map(c => encrypt(row[c] || '')));
+  };
+  enc('snmp_config', ['auth_key', 'priv_key', 'community']);
+  enc('ldap_config', ['bind_password']);
+  enc('alert_config', ['smtp_pass']);
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

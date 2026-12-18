@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.9.0**
+**Current version: 1.9.1**
 
 ---
 
@@ -272,6 +272,12 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.9.1
+- Security: stored credentials are now encrypted at rest (AES-256-GCM): SNMP auth/priv keys and community, LDAP bind password, SMTP password. Migration 19 encrypts existing values automatically; legacy plaintext is still readable until migrated.
+- The encryption key is generated on first run at `data/.secret.key` (mode 0600, service user only). Alternatively set `BATTSTAT_SECRET_KEY` (64 hex chars) in the service environment. **Back up the key with the database** -- without it, saved credentials must be re-entered. `upgrade.sh`/`install.sh` now include the key in backups and fix its permissions.
+- Local user passwords were already stored as salted PBKDF2-SHA256 hashes (310k iterations); the installer/upgrader never put passwords on the command line (admin creation is interactive).
+- Tip: avoid typing passwords into `curl`/`snmpget` commands on the server -- they land in shell history. Use `read -s` or `HISTCONTROL=ignorespace` with a leading space.
 
 ### 1.9.0
 - Battery installed date is now auto-updated over SNMP for APC (`upsBasicBatteryLastReplaceDate`, 1.3.6.1.4.1.318.1.1.1.2.1.3.0, `mm/dd/yy` or `mm/dd/yyyy`) as well as Tripp Lite NMC5.

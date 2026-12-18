@@ -89,6 +89,7 @@ if start_service; then
     info "No users found -- creating the initial admin account..."
     echo ""
     DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/create-admin.js"
+    fix_permissions
   else
     echo ""
     info "${USER_COUNT} existing user(s) found -- skipping admin creation."

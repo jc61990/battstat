@@ -4,6 +4,7 @@ const Database = require('better-sqlite3');
 const crypto   = require('crypto');
 const path     = require('path');
 const fs       = require('fs');
+const secrets  = require('./secrets');
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'battstat.db');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -326,10 +327,14 @@ module.exports = {
     return db.prepare('DELETE FROM poll_results WHERE polled_at<?').run(Math.floor(Date.now()/1000)-days*86400);
   },
 
-  getSnmpConfig() { return db.prepare('SELECT * FROM snmp_config WHERE id=1').get(); },
+  getSnmpConfig() {
+    const r = db.prepare('SELECT * FROM snmp_config WHERE id=1').get();
+    if (r) { r.auth_key = secrets.decrypt(r.auth_key); r.priv_key = secrets.decrypt(r.priv_key); r.community = secrets.decrypt(r.community); }
+    return r;
+  },
   saveSnmpConfig(cfg) {
     db.prepare('UPDATE snmp_config SET security_name=?,auth_protocol=?,auth_key=?,priv_protocol=?,priv_key=?,security_level=?,port=?,timeout_ms=?,retries=?,poll_interval_s=?,community=? WHERE id=1')
-      .run(cfg.security_name||'',cfg.auth_protocol||'SHA',cfg.auth_key||'',cfg.priv_protocol||'AES',cfg.priv_key||'',cfg.security_level||'authPriv',cfg.port||161,cfg.timeout_ms||5000,cfg.retries??1,cfg.poll_interval_s||60,cfg.community||'public');
+      .run(cfg.security_name||'',cfg.auth_protocol||'SHA',secrets.encrypt(cfg.auth_key||''),cfg.priv_protocol||'AES',secrets.encrypt(cfg.priv_key||''),cfg.security_level||'authPriv',cfg.port||161,cfg.timeout_ms||5000,cfg.retries??1,cfg.poll_interval_s||60,secrets.encrypt(cfg.community||'public'));
     return this.getSnmpConfig();
   },
 
@@ -388,10 +393,14 @@ module.exports = {
     return user;
   },
 
-  getLdapConfig() { return db.prepare('SELECT * FROM ldap_config WHERE id=1').get(); },
+  getLdapConfig() {
+    const r = db.prepare('SELECT * FROM ldap_config WHERE id=1').get();
+    if (r) r.bind_password = secrets.decrypt(r.bind_password);
+    return r;
+  },
   saveLdapConfig(cfg) {
     db.prepare('UPDATE ldap_config SET enabled=?,url=?,bind_dn=?,bind_password=?,search_base=?,search_filter=?,tls_verify=?,connect_timeout_ms=?,default_role_id=? WHERE id=1')
-      .run(cfg.enabled?1:0,cfg.url||'',cfg.bind_dn||'',cfg.bind_password||'',cfg.search_base||'',cfg.search_filter||'(sAMAccountName={{username}})',cfg.tls_verify?1:0,cfg.connect_timeout_ms||5000,cfg.default_role_id||null);
+      .run(cfg.enabled?1:0,cfg.url||'',cfg.bind_dn||'',secrets.encrypt(cfg.bind_password||''),cfg.search_base||'',cfg.search_filter||'(sAMAccountName={{username}})',cfg.tls_verify?1:0,cfg.connect_timeout_ms||5000,cfg.default_role_id||null);
     return this.getLdapConfig();
   },
 
@@ -525,7 +534,9 @@ module.exports = {
 
   // ── Alerting ────────────────────────────────────────────────────────────────
   getAlertConfig() {
-    return db.prepare('SELECT * FROM alert_config WHERE id=1').get();
+    const r = db.prepare('SELECT * FROM alert_config WHERE id=1').get();
+    if (r) r.smtp_pass = secrets.decrypt(r.smtp_pass);
+    return r;
   },
   saveAlertConfig(cfg) {
     db.prepare(`UPDATE alert_config SET
@@ -537,7 +548,7 @@ module.exports = {
       WHERE id=1`).run(
       cfg.enabled?1:0, cfg.smtp_host||'', cfg.smtp_port||587, cfg.smtp_secure?1:0,
       cfg.smtp_user||'',
-      (cfg.smtp_pass && cfg.smtp_pass !== '********') ? cfg.smtp_pass : db.prepare('SELECT smtp_pass FROM alert_config WHERE id=1').get()?.smtp_pass || '',
+      (cfg.smtp_pass && cfg.smtp_pass !== '********') ? secrets.encrypt(cfg.smtp_pass) : db.prepare('SELECT smtp_pass FROM alert_config WHERE id=1').get()?.smtp_pass || '',
       cfg.smtp_from||'', cfg.recipients||'',
       cfg.alert_critical?1:0, cfg.alert_warning?1:0, cfg.alert_offline?1:0,
       cfg.reminder_hours||24,

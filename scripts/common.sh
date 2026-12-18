@@ -230,6 +230,10 @@ fix_permissions() {
     chmod 660 "${DATA_DIR}/battstat.db"
     chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/battstat.db"
   fi
+  if [ -f "${DATA_DIR}/.secret.key" ]; then
+    chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/.secret.key"
+    chmod 600 "${DATA_DIR}/.secret.key"
+  fi
   if [ -d "${APP_DIR}/node_modules" ]; then
     chmod 750 "${APP_DIR}/node_modules"
   fi
@@ -310,6 +314,11 @@ backup_data() {
     info "Backing up database to ${dest}..."
     mkdir -p "$dest"
     cp "${DATA_DIR}/battstat.db" "${dest}/battstat.db"
+    # Credentials in the DB are encrypted -- the key must be backed up with it
+    if [ -f "${DATA_DIR}/.secret.key" ]; then
+      cp "${DATA_DIR}/.secret.key" "${dest}/secret.key"
+      chmod 600 "${dest}/secret.key"
+    fi
     printf "version=%s\ntimestamp=%s\nlabel=%s\n" \
       "$(get_git_version)" "$ts" "$label" > "${dest}/backup.info"
     success "Database backed up to ${dest}/battstat.db"
