@@ -205,6 +205,14 @@ function tempPill(t) {
   return pillHtml(cls, `${t}°C`);
 }
 
+// Date-only strings (YYYY-MM-DD) shown as-is in local time (new Date(str) would shift a day in US zones)
+function fmtInstalled(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str || '');
+  if (!m) return '<span class="mono">—</span>';
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return `<span class="mono">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>`;
+}
+
 function replacePill(device) {
   const installed = device.battery_installed;
   if (!installed) return '<span class="mono">—</span>';
@@ -645,7 +653,8 @@ function renderDeviceTable() {
       case 'temp': av = pa?.batt_temperature ?? -1; bv = pb?.batt_temperature ?? -1; break;
       case 'runtime': av = pa?.batt_run_time ?? -1; bv = pb?.batt_run_time ?? -1; break;
       case 'ip': av = a.ip.split('.').map(n=>n.padStart(3,'0')).join('.'); bv = b.ip.split('.').map(n=>n.padStart(3,'0')).join('.'); break;
-      case 'replace': av = a.battery_installed || 'z'; bv = b.battery_installed || 'z'; break;
+      case 'replace':
+      case 'installed': av = a.battery_installed || 'z'; bv = b.battery_installed || 'z'; break;
       case 'model': av = (pa?.model_snmp || a.model || '').toLowerCase(); bv = (pb?.model_snmp || b.model || '').toLowerCase(); break;
       default: return 0;
     }
@@ -665,7 +674,7 @@ function renderDeviceTable() {
 
   const tbody = document.getElementById('device-tbody');
   if (!devs.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="15">No devices match current filters</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="16">No devices match current filters</td></tr>`;
     return;
   }
 
@@ -686,6 +695,7 @@ function renderDeviceTable() {
       <td>${tempPill(p?.batt_temperature)}</td>
       <td>${runtime}</td>
       <td>${load}</td>
+      <td>${fmtInstalled(d.battery_installed)}</td>
       <td>${replacePill(d)}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p?.model_snmp || d.model || '')}">${esc(p?.model_snmp || d.model || '—')}</td>
       <td class="mono" style="font-size:11px">${esc(d.part_number || '—')}</td>
