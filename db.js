@@ -535,7 +535,7 @@ module.exports = {
       out.push({
         user_type, username, display_name: display_name || username, role_name: roleName || '',
         is_admin: !!isAdmin, active: active !== 0, directory_email: dirEmail || '',
-        email: s ? s.email : '', enabled: s ? !!s.enabled : false, all_sites: s ? !!s.all_sites : false,
+        email: s ? s.email : '', muted: s ? !!s.muted : false, enabled: s ? !!s.enabled : false, all_sites: s ? !!s.all_sites : false,
         site_ids: siteRows.filter(r => r.user_type === user_type && r.username.toLowerCase() === username.toLowerCase()).map(r => r.site_id),
       });
     };
@@ -551,14 +551,15 @@ module.exports = {
     db.transaction(() => {
       db.prepare('DELETE FROM alert_subscribers').run();
       db.prepare('DELETE FROM alert_subscriber_sites').run();
-      const ins  = db.prepare('INSERT INTO alert_subscribers (user_type,username,email,enabled,all_sites) VALUES (?,?,?,?,?)');
+      const ins  = db.prepare('INSERT INTO alert_subscribers (user_type,username,email,enabled,all_sites,muted) VALUES (?,?,?,?,?,?)');
       const insS = db.prepare('INSERT OR IGNORE INTO alert_subscriber_sites (user_type,username,site_id) VALUES (?,?,?)');
       for (const s of (Array.isArray(list) ? list : [])) {
         if (!['local', 'ldap'].includes(s.user_type) || !s.username) continue;
         const email = String(s.email || '').trim();
         if (email && !emailRe.test(email)) throw new Error('Invalid email address: ' + email.slice(0, 80));
-        if (!s.enabled && !email) continue;
-        ins.run(s.user_type, String(s.username), email, s.enabled ? 1 : 0, s.all_sites ? 1 : 0);
+        const muted = s.muted ? 1 : 0;
+        if (!s.enabled && !email && !muted) continue;
+        ins.run(s.user_type, String(s.username), email, s.enabled ? 1 : 0, s.all_sites ? 1 : 0, muted);
         if (!s.all_sites) for (const id of (s.site_ids || [])) if (validSites.has(+id)) insS.run(s.user_type, String(s.username), +id);
       }
     })();
@@ -586,7 +587,7 @@ module.exports = {
       const s = subs.get(key);
       const email = (s && s.email) || dirEmail;
       if (!email || active === 0) return;
-      if (isAdmin) return add(email);                                   // admins: all alerts
+      if (isAdmin) { if (!(s && s.muted)) add(email); return; }        // admins: all alerts unless they opted out
       if (s && s.enabled && (s.all_sites || siteSet.has(key))) add(email);
     };
     for (const u of db.prepare('SELECT u.username,u.email,u.is_active,r.can_manage_users AS adm FROM local_users u JOIN roles r ON r.id=u.role_id').all())

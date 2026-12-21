@@ -551,7 +551,7 @@ tr.clickable:hover td{background:var(--bg3)}
       </div>
         <div class="settings-card" id="alert-subs-card">
           <div class="settings-card-title">Alert Recipients by User &amp; Site</div>
-          <div style="font-size:13px;color:var(--text2);margin-bottom:12px">Choose who gets email alerts and for which sites. <b>Administrators always receive all alerts</b> (needs an email address). Emails, names and roles for LDAP users are pulled from Active Directory automatically (at startup, daily, and via the Sync button). Type an email only to override the directory value.</div>
+          <div style="font-size:13px;color:var(--text2);margin-bottom:12px">Choose who gets email alerts and for which sites. <b>Administrators receive all alerts for all sites</b> by default (needs an email address); untick Alerts to opt an administrator out. Emails, names and roles for LDAP users are pulled from Active Directory automatically (at startup, daily, and via the Sync button). Type an email only to override the directory value.</div>
           <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
             <input type="text" id="subs-filter" placeholder="Filter users…" oninput="renderSubscribers()" style="max-width:240px">
             <input type="text" id="subs-add-ldap" placeholder="Add LDAP username…" style="max-width:200px">

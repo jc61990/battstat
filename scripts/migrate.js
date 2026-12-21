@@ -298,6 +298,11 @@ apply(20, 'alert_subscriptions', (db) => {
   `);
 });
 
+apply(21, 'alert_subscribers_muted', (db) => {
+  const cols = db.prepare('PRAGMA table_info(alert_subscribers)').all().map(c => c.name);
+  if (!cols.includes('muted')) db.exec('ALTER TABLE alert_subscribers ADD COLUMN muted INTEGER NOT NULL DEFAULT 0');
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

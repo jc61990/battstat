@@ -1172,7 +1172,8 @@ function renderSubscribers() {
     if (s.is_admin) {
       return `<tr><td>${esc(s.display_name)}<div class="mono" style="font-size:11px;color:var(--text3)">${esc(s.username)} (${esc(s.user_type)})</div></td>
         <td>${esc(s.role_name)}</td><td>${emailCell}</td>
-        <td colspan="2" style="color:var(--text2)">${mail ? 'All alerts, all sites (administrator)' : '<span style="color:var(--red,#c0392b)">Administrator — no email on file</span>'}</td></tr>`;
+        <td><input type="checkbox" data-k="${k}" data-f="admin" ${s.muted ? '' : 'checked'} onchange="subSet(this)"></td>
+        <td style="color:var(--text2)">${s.muted ? 'Opted out' : (mail ? 'All sites (administrator)' : '<span style="color:var(--red,#c0392b)">No email on file</span>')}</td></tr>`;
     }
     const sites = state.sites.map(st => `<label style="display:flex;align-items:center;gap:6px;font-weight:400;padding:2px 0"><input type="checkbox" data-k="${k}" data-f="site" data-id="${st.id}" ${s.site_ids.includes(st.id) ? 'checked' : ''} ${s.all_sites ? 'disabled' : ''} onchange="subSet(this)"> ${esc(st.name)}</label>`).join('');
     const n = s.all_sites ? 'All sites' : (s.site_ids.length ? s.site_ids.length + ' site(s)' : 'None');
@@ -1190,6 +1191,7 @@ function subSet(el) {
   const f = el.dataset.f;
   if (f === 'email') s.email = el.value.trim();
   else if (f === 'enabled') s.enabled = el.checked;
+  else if (f === 'admin') { s.muted = !el.checked; renderSubscribers(); }
   else if (f === 'all') { s.all_sites = el.checked; if (el.checked) s.enabled = true; renderSubscribers(); }
   else if (f === 'site') {
     const id = +el.dataset.id;
@@ -1202,7 +1204,7 @@ function subSet(el) {
 async function saveSubscribers() {
   try {
     const subscribers = _subs.map(s => ({ user_type: s.user_type, username: s.username, email: s.email,
-      enabled: s.enabled, all_sites: s.all_sites, site_ids: s.site_ids }));
+      enabled: s.enabled, all_sites: s.all_sites, site_ids: s.site_ids, muted: !!s.muted }));
     _subs = await apiFetch('/alert/subscribers', { method: 'POST', body: { subscribers } });
     renderSubscribers();
     toast('Alert recipients saved', 'success');
