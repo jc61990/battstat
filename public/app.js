@@ -1129,6 +1129,8 @@ async function saveAlertConfig() {
 
 // -- Alert recipients (per user / per site) ----------------------------------
 let _subs = [];
+const _subsOpen = new Set();   // keys of site dropdowns the user has expanded
+function subToggle(el) { if (el.open) _subsOpen.add(el.dataset.k); else _subsOpen.delete(el.dataset.k); }
 
 async function loadSubscribers() {
   try { _subs = await apiFetch('/alert/subscribers'); renderSubscribers(); }
@@ -1157,7 +1159,7 @@ function renderSubscribers() {
     return `<tr><td>${esc(s.display_name)}<div class="mono" style="font-size:11px;color:var(--text3)">${esc(s.username)} (${esc(s.user_type)})</div></td>
       <td>${esc(s.role_name || '—')}</td><td>${emailCell}</td>
       <td><input type="checkbox" data-k="${k}" data-f="enabled" ${s.enabled ? 'checked' : ''} onchange="subSet(this)"></td>
-      <td><details><summary style="cursor:pointer">${n}</summary>
+      <td><details data-k="${k}" ${_subsOpen.has(subKey(s)) ? 'open' : ''} ontoggle="subToggle(this)"><summary style="cursor:pointer">${n}</summary>
         <label style="display:flex;align-items:center;gap:6px;font-weight:600;padding:2px 0"><input type="checkbox" data-k="${k}" data-f="all" ${s.all_sites ? 'checked' : ''} onchange="subSet(this)"> All sites</label>${sites}</details></td></tr>`;
   }).join('');
 }
