@@ -173,10 +173,18 @@ router.post('/alert/subscribers', requirePerm('can_manage_snmp'), (req, res) => 
     ok(res, db.getAlertSubscriberList());
   } catch (e) { err(res, e.message); }
 });
-router.post('/alert/subscribers/add-ldap', requirePerm('can_manage_snmp'), (req, res) => {
+router.post('/alert/subscribers/sync-ldap', requirePerm('can_manage_snmp'), async (req, res) => {
+  const { syncLdapUsers } = require('./auth/ldap');
+  const r = await syncLdapUsers();
+  if (!r.ok) return err(res, r.error);
+  db.auditLog(req.session.username, req.ip, 'SYNC_LDAP_USERS', 'alert', `${r.updated} updated, ${r.missing} not found`, true);
+  ok(res, { ...r, users: db.getAlertSubscriberList() });
+});
+router.post('/alert/subscribers/add-ldap', requirePerm('can_manage_snmp'), async (req, res) => {
   const username = String(req.body.username || '').trim();
   if (!/^[A-Za-z0-9._\-@\\]{1,128}$/.test(username)) return err(res, 'Invalid username');
   db.addLdapUserManually(username, '');
+  try { await require('./auth/ldap').syncLdapUsers([username]); } catch (_) {}
   ok(res, db.getAlertSubscriberList());
 });
 

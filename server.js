@@ -127,6 +127,12 @@ setInterval(() => db.pruneExpiredSessions(), 15 * 60 * 1000);
 server.listen(PORT, HOST, () => {
   console.log(`[server] BattStat running at http://${HOST}:${PORT}`);
   startPoller();
+  // Keep LDAP users' email / name / role fresh for alert routing (startup, then daily)
+  const syncLdap = () => require('./auth/ldap').syncLdapUsers()
+    .then(r => { if (r.ok && r.updated) console.log(`[ldap] synced ${r.updated} user(s) from directory`); else if (!r.ok && r.error !== 'LDAP not configured') console.error('[ldap]', r.error); })
+    .catch(e => console.error('[ldap] sync error:', e.message));
+  setTimeout(syncLdap, 15000);
+  setInterval(syncLdap, 24 * 3600 * 1000);
 });
 
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); });

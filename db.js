@@ -563,6 +563,14 @@ module.exports = {
       }
     })();
   },
+  getLdapUsernames() { return db.prepare('SELECT username FROM ldap_users').all().map(r => r.username); },
+  updateLdapUserDirectory(username, d) {
+    db.prepare(`UPDATE ldap_users SET
+        display_name=CASE WHEN ? != '' THEN ? ELSE display_name END,
+        email=CASE WHEN ? != '' THEN ? ELSE email END,
+        role_id=COALESCE(?, role_id)
+      WHERE username=?`).run(d.display_name || '', d.display_name || '', d.email || '', d.email || '', d.role_id || null, username);
+  },
   addLdapUserManually(username, email) {
     db.prepare("INSERT OR IGNORE INTO ldap_users (username,display_name,email) VALUES (?,?,?)").run(username, username, email || '');
   },

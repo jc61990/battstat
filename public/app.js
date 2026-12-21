@@ -1133,8 +1133,28 @@ const _subsOpen = new Set();   // keys of site dropdowns the user has expanded
 function subToggle(el) { if (el.open) _subsOpen.add(el.dataset.k); else _subsOpen.delete(el.dataset.k); }
 
 async function loadSubscribers() {
-  try { _subs = await apiFetch('/alert/subscribers'); renderSubscribers(); }
-  catch (e) { toast(e.message, 'error'); }
+  try {
+    _subs = await apiFetch('/alert/subscribers');
+    renderSubscribers();
+    // Any LDAP user without a directory email? Pull it from AD once per page visit.
+    if (!_subsSynced && _subs.some(s => s.user_type === 'ldap' && !s.directory_email)) await syncLdapSubscribers(true);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+let _subsSynced = false;
+async function syncLdapSubscribers(quiet) {
+  _subsSynced = true;
+  try {
+    const r = await apiFetch('/alert/subscribers/sync-ldap', { method: 'POST', body: {} });
+    // refresh directory fields, keep unsaved checkbox/email edits
+    for (const f of r.users) {
+      const cur = _subs.find(x => subKey(x) === subKey(f));
+      if (cur) { cur.directory_email = f.directory_email; cur.display_name = f.display_name; cur.role_name = f.role_name; cur.is_admin = f.is_admin; }
+      else _subs.push(f);
+    }
+    renderSubscribers();
+    if (!quiet) toast(`Synced from LDAP: ${r.updated} updated` + (r.missing ? `, ${r.missing} not found` : ''), 'success');
+  } catch (e) { if (!quiet) toast(e.message, 'error'); }
 }
 
 function subKey(s) { return s.user_type + ':' + s.username; }

@@ -200,4 +200,47 @@ async function authenticateLdap(username, password) {
   };
 }
 
-module.exports = { authenticateLdap };
+// Refresh email / display name / role for known LDAP users straight from the
+// directory (service-account bind, no user password needed).
+// usernames: optional array; default = every LDAP user BattStat knows about.
+async function syncLdapUsers(usernames) {
+  const cfg = db.getLdapConfig();
+  if (!cfg || !cfg.enabled || !cfg.url) return { ok: false, error: 'LDAP not configured', updated: 0, missing: 0 };
+  const names = usernames && usernames.length ? usernames : db.getLdapUsernames();
+  if (!names.length) return { ok: true, updated: 0, missing: 0 };
+
+  const client = createClient(cfg);
+  let updated = 0, missing = 0;
+  try {
+    await bindClient(client, cfg.bind_dn, cfg.bind_password || '');
+    const groupMaps = db.getLdapGroupMaps();
+    for (const name of names) {
+      const filter = (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', escLdap(name));
+      let entries;
+      try { entries = await searchUser(client, cfg.search_base, filter); }
+      catch (_) { missing++; continue; }
+      if (entries.length !== 1) { missing++; continue; }
+      const attrs = entries[0].attributes || [];
+      const get = (n) => {
+        const a = attrs.find(x => x.type?.toLowerCase() === n.toLowerCase());
+        const v = a && (a.values || a._vals);
+        if (!v) return [];
+        return (Array.isArray(v) ? v : [v]).map(x => Buffer.isBuffer(x) ? x.toString('utf8') : String(x));
+      };
+      const roleId = resolveRoleFromGroups(get('memberOf'), groupMaps, cfg.default_role_id);
+      db.updateLdapUserDirectory(name, {
+        display_name: get('displayName')[0] || get('cn')[0] || '',
+        email:        get('mail')[0] || '',
+        role_id:      roleId,
+      });
+      updated++;
+    }
+  } catch (e) {
+    return { ok: false, error: 'LDAP sync failed: ' + e.message, updated, missing };
+  } finally {
+    await unbindClient(client);
+  }
+  return { ok: true, updated, missing };
+}
+
+module.exports = { authenticateLdap, syncLdapUsers };

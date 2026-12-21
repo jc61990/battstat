@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.10.1**
+**Current version: 1.10.2**
 
 ---
 
@@ -272,6 +272,10 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.10.2
+- LDAP users' email address, display name and role are now pulled directly from Active Directory (service-account lookup, no user login needed). Runs automatically 15s after startup, daily, when opening the Alerting page if any LDAP user has no email, when adding an LDAP user, and via the new "Sync emails from LDAP" button.
+- Administrators are recognised from their AD group mapping even before their next login. An email typed in the Alert Recipients table still overrides the directory value.
 
 ### 1.10.1
 - Alert recipients: site dropdowns now stay expanded while you tick sites (previously they collapsed after every click). They stay open until you collapse them or reload the page.
