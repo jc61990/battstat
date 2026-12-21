@@ -51,7 +51,7 @@ function nav(page, filter) {
   if (page === 'devices') renderDeviceTable();
   if (page === 'sites') renderSitesTable();
   if (page === 'settings') loadSnmpConfig();
-  if (page === 'alerting') loadAlertConfig();
+  if (page === 'alerting') { loadAlertConfig(); loadSubscribers(); }
   if (page === 'alerts')   loadAlertsPage();
   if (page === 'users') { if(typeof loadAdminData==='function'){loadAdminData();loadLdapConfig();} }
   if (page === 'audit') { if(typeof loadAuditLog==='function') loadAuditLog(); }
@@ -1124,6 +1124,79 @@ async function saveAlertConfig() {
     await apiFetch('/alert/config', { method: 'POST', body });
     toast('Alert settings saved', 'success');
     document.getElementById('alert-smtp-pass').value = '';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// -- Alert recipients (per user / per site) ----------------------------------
+let _subs = [];
+
+async function loadSubscribers() {
+  try { _subs = await apiFetch('/alert/subscribers'); renderSubscribers(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+function subKey(s) { return s.user_type + ':' + s.username; }
+
+function renderSubscribers() {
+  const tb = document.getElementById('subs-tbody');
+  if (!tb) return;
+  const q = (document.getElementById('subs-filter').value || '').toLowerCase();
+  const rows = _subs.filter(s => !q || (s.username + ' ' + s.display_name + ' ' + s.email + ' ' + s.directory_email).toLowerCase().includes(q));
+  if (!rows.length) { tb.innerHTML = '<tr class="empty-row"><td colspan="5">No users found</td></tr>'; return; }
+  tb.innerHTML = rows.map(s => {
+    const k = esc(subKey(s));
+    const mail = s.email || s.directory_email;
+    const emailCell = `<input type="text" data-k="${k}" data-f="email" value="${esc(s.email)}" placeholder="${esc(s.directory_email || 'email address')}" style="min-width:200px" onchange="subSet(this)">`;
+    if (s.is_admin) {
+      return `<tr><td>${esc(s.display_name)}<div class="mono" style="font-size:11px;color:var(--text3)">${esc(s.username)} (${esc(s.user_type)})</div></td>
+        <td>${esc(s.role_name)}</td><td>${emailCell}</td>
+        <td colspan="2" style="color:var(--text2)">${mail ? 'All alerts, all sites (administrator)' : '<span style="color:var(--red,#c0392b)">Administrator — no email on file</span>'}</td></tr>`;
+    }
+    const sites = state.sites.map(st => `<label style="display:flex;align-items:center;gap:6px;font-weight:400;padding:2px 0"><input type="checkbox" data-k="${k}" data-f="site" data-id="${st.id}" ${s.site_ids.includes(st.id) ? 'checked' : ''} ${s.all_sites ? 'disabled' : ''} onchange="subSet(this)"> ${esc(st.name)}</label>`).join('');
+    const n = s.all_sites ? 'All sites' : (s.site_ids.length ? s.site_ids.length + ' site(s)' : 'None');
+    return `<tr><td>${esc(s.display_name)}<div class="mono" style="font-size:11px;color:var(--text3)">${esc(s.username)} (${esc(s.user_type)})</div></td>
+      <td>${esc(s.role_name || '—')}</td><td>${emailCell}</td>
+      <td><input type="checkbox" data-k="${k}" data-f="enabled" ${s.enabled ? 'checked' : ''} onchange="subSet(this)"></td>
+      <td><details><summary style="cursor:pointer">${n}</summary>
+        <label style="display:flex;align-items:center;gap:6px;font-weight:600;padding:2px 0"><input type="checkbox" data-k="${k}" data-f="all" ${s.all_sites ? 'checked' : ''} onchange="subSet(this)"> All sites</label>${sites}</details></td></tr>`;
+  }).join('');
+}
+
+function subSet(el) {
+  const s = _subs.find(x => subKey(x) === el.dataset.k);
+  if (!s) return;
+  const f = el.dataset.f;
+  if (f === 'email') s.email = el.value.trim();
+  else if (f === 'enabled') s.enabled = el.checked;
+  else if (f === 'all') { s.all_sites = el.checked; if (el.checked) s.enabled = true; renderSubscribers(); }
+  else if (f === 'site') {
+    const id = +el.dataset.id;
+    s.site_ids = el.checked ? [...new Set([...s.site_ids, id])] : s.site_ids.filter(x => x !== id);
+    if (el.checked) s.enabled = true;
+    renderSubscribers();
+  }
+}
+
+async function saveSubscribers() {
+  try {
+    const subscribers = _subs.map(s => ({ user_type: s.user_type, username: s.username, email: s.email,
+      enabled: s.enabled, all_sites: s.all_sites, site_ids: s.site_ids }));
+    _subs = await apiFetch('/alert/subscribers', { method: 'POST', body: { subscribers } });
+    renderSubscribers();
+    toast('Alert recipients saved', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function addLdapSubscriber() {
+  const el = document.getElementById('subs-add-ldap');
+  const username = el.value.trim();
+  if (!username) return;
+  try {
+    // keep unsaved edits: merge server list into the local one
+    const fresh = await apiFetch('/alert/subscribers/add-ldap', { method: 'POST', body: { username } });
+    for (const f of fresh) if (!_subs.some(x => subKey(x) === subKey(f))) _subs.push(f);
+    el.value = '';
+    renderSubscribers();
   } catch (e) { toast(e.message, 'error'); }
 }
 

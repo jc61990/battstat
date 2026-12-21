@@ -196,9 +196,13 @@ function buildSimpleEmail(device, site, poll, emoji, color, title, items, note) 
   };
 }
 
-async function fire(cfg, email, label, deviceName, deviceId) {
+async function fire(cfg, email, label, deviceName, deviceId, siteIdArg) {
   try {
-    await sendAlert(cfg, email.subject, email.html);
+    const dev = deviceId ? db.getDevice(deviceId) : null;
+    const siteId = siteIdArg ?? (dev && dev.site_id);
+    const to = db.getAlertRecipientsForSite(siteId, cfg.recipients);
+    if (!to.length) throw new Error('No recipients for this site');
+    await sendAlert({ ...cfg, recipients: to.join(',') }, email.subject, email.html);
     if (deviceId) db.logAlertHistory(deviceId, label, email.subject);
     console.log(`[alerter] ${label}: ${deviceName} — ${email.subject}`);
   } catch (e) {
@@ -400,7 +404,7 @@ async function runAlertCheck(pollResults) {
     if (!alreadyAlerted || reminderDue) {
       const label = STATUS_LABEL[status];
       const email = buildStatusEmail(device, site, poll, status, reminderDue);
-      await fire(cfg, email, `status ${label}`, device.name);
+      await fire(cfg, email, `status ${label}`, device.name, undefined, device.site_id);
       db.markAlerted(device.id, status);
     }
   }

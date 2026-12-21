@@ -57,6 +57,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     if (ldapResult.success) {
       user     = ldapResult;
       userType = 'ldap';
+      try { db.upsertLdapUser(ldapResult); } catch (e) { console.error('[auth] ldap user record failed:', e.message); }
     } else {
       const isNotConfigured = ldapResult.error.includes('not configured');
       db.auditLog(username, ip, 'LOGIN_FAILED', 'auth', isNotConfigured ? 'invalid_credentials' : ldapResult.error, false);

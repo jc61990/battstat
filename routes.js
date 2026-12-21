@@ -162,11 +162,30 @@ router.post('/alert/config', requirePerm('can_manage_snmp'), async (req, res) =>
   } catch (e) { err(res, e.message); }
 });
 
+// Per-user, per-site alert subscriptions (local + LDAP users)
+router.get('/alert/subscribers', requirePerm('can_manage_snmp'), (req, res) => {
+  ok(res, db.getAlertSubscriberList());
+});
+router.post('/alert/subscribers', requirePerm('can_manage_snmp'), (req, res) => {
+  try {
+    db.saveAlertSubscribers(req.body.subscribers);
+    db.auditLog(req.session.username, req.ip, 'UPDATE_ALERT_SUBSCRIBERS', 'alert', '', true);
+    ok(res, db.getAlertSubscriberList());
+  } catch (e) { err(res, e.message); }
+});
+router.post('/alert/subscribers/add-ldap', requirePerm('can_manage_snmp'), (req, res) => {
+  const username = String(req.body.username || '').trim();
+  if (!/^[A-Za-z0-9._\-@\\]{1,128}$/.test(username)) return err(res, 'Invalid username');
+  db.addLdapUserManually(username, '');
+  ok(res, db.getAlertSubscriberList());
+});
+
 router.post('/alert/test', requirePerm('can_manage_snmp'), async (req, res) => {
   try {
     const { testSmtp } = require('./mailer');
     const cfg = db.getAlertConfig();
     if (!cfg.smtp_host) return err(res, 'SMTP not configured');
+    cfg.recipients = db.getAlertRecipientsForSite(null, cfg.recipients).join(',');
     await testSmtp(cfg);
     ok(res, { message: 'Test email sent' });
   } catch (e) { err(res, e.message); }

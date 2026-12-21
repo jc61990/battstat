@@ -518,6 +518,76 @@ module.exports = {
     ).run(dateStr, deviceId, dateStr);
   },
 
+  // -- Alert subscriptions (per-user, per-site) -------------------------------
+  upsertLdapUser(u) {
+    db.prepare(`INSERT INTO ldap_users (username,display_name,email,role_id,last_login) VALUES (?,?,?,?,unixepoch())
+      ON CONFLICT(username) DO UPDATE SET display_name=excluded.display_name,
+        email=CASE WHEN excluded.email != '' THEN excluded.email ELSE ldap_users.email END,
+        role_id=excluded.role_id, last_login=unixepoch()`)
+      .run(u.username, u.display_name || u.username, u.email || '', u.role_id || null);
+  },
+  getAlertSubscriberList() {
+    const subs = new Map(db.prepare('SELECT * FROM alert_subscribers').all().map(s => [s.user_type + ':' + s.username.toLowerCase(), s]));
+    const siteRows = db.prepare('SELECT * FROM alert_subscriber_sites').all();
+    const out = [];
+    const add = (user_type, username, display_name, dirEmail, roleId, roleName, isAdmin, active) => {
+      const s = subs.get(user_type + ':' + username.toLowerCase());
+      out.push({
+        user_type, username, display_name: display_name || username, role_name: roleName || '',
+        is_admin: !!isAdmin, active: active !== 0, directory_email: dirEmail || '',
+        email: s ? s.email : '', enabled: s ? !!s.enabled : false, all_sites: s ? !!s.all_sites : false,
+        site_ids: siteRows.filter(r => r.user_type === user_type && r.username.toLowerCase() === username.toLowerCase()).map(r => r.site_id),
+      });
+    };
+    for (const u of db.prepare('SELECT u.*, r.name AS role_name, r.can_manage_users AS adm FROM local_users u JOIN roles r ON r.id=u.role_id ORDER BY u.username').all())
+      add('local', u.username, u.display_name, u.email, u.role_id, u.role_name, u.adm, u.is_active);
+    for (const u of db.prepare('SELECT u.*, r.name AS role_name, r.can_manage_users AS adm FROM ldap_users u LEFT JOIN roles r ON r.id=u.role_id ORDER BY u.username').all())
+      add('ldap', u.username, u.display_name, u.email, u.role_id, u.role_name, u.adm, 1);
+    return out;
+  },
+  saveAlertSubscribers(list) {
+    const validSites = new Set(db.prepare('SELECT id FROM sites').all().map(s => s.id));
+    const emailRe = /^[^\s@<>,;"'\r\n]{1,64}@[^\s@<>,;"'\r\n]{1,255}$/;
+    db.transaction(() => {
+      db.prepare('DELETE FROM alert_subscribers').run();
+      db.prepare('DELETE FROM alert_subscriber_sites').run();
+      const ins  = db.prepare('INSERT INTO alert_subscribers (user_type,username,email,enabled,all_sites) VALUES (?,?,?,?,?)');
+      const insS = db.prepare('INSERT OR IGNORE INTO alert_subscriber_sites (user_type,username,site_id) VALUES (?,?,?)');
+      for (const s of (Array.isArray(list) ? list : [])) {
+        if (!['local', 'ldap'].includes(s.user_type) || !s.username) continue;
+        const email = String(s.email || '').trim();
+        if (email && !emailRe.test(email)) throw new Error('Invalid email address: ' + email.slice(0, 80));
+        if (!s.enabled && !email) continue;
+        ins.run(s.user_type, String(s.username), email, s.enabled ? 1 : 0, s.all_sites ? 1 : 0);
+        if (!s.all_sites) for (const id of (s.site_ids || [])) if (validSites.has(+id)) insS.run(s.user_type, String(s.username), +id);
+      }
+    })();
+  },
+  addLdapUserManually(username, email) {
+    db.prepare("INSERT OR IGNORE INTO ldap_users (username,display_name,email) VALUES (?,?,?)").run(username, username, email || '');
+  },
+  // Everyone who should be emailed about an alert on a device in this site
+  getAlertRecipientsForSite(siteId, legacyList) {
+    const out = new Map();   // lowercased email -> email
+    const add = (e) => { e = String(e || '').trim(); if (e) out.set(e.toLowerCase(), e); };
+    for (const e of String(legacyList || '').split(/[,;\s]+/)) add(e);
+    const subs = new Map(db.prepare('SELECT * FROM alert_subscribers').all().map(s => [s.user_type + ':' + s.username.toLowerCase(), s]));
+    const siteSet = new Set(db.prepare('SELECT user_type,username FROM alert_subscriber_sites WHERE site_id=?').all(siteId).map(r => r.user_type + ':' + r.username.toLowerCase()));
+    const consider = (user_type, username, dirEmail, isAdmin, active) => {
+      const key = user_type + ':' + username.toLowerCase();
+      const s = subs.get(key);
+      const email = (s && s.email) || dirEmail;
+      if (!email || active === 0) return;
+      if (isAdmin) return add(email);                                   // admins: all alerts
+      if (s && s.enabled && (s.all_sites || siteSet.has(key))) add(email);
+    };
+    for (const u of db.prepare('SELECT u.username,u.email,u.is_active,r.can_manage_users AS adm FROM local_users u JOIN roles r ON r.id=u.role_id').all())
+      consider('local', u.username, u.email, u.adm, u.is_active);
+    for (const u of db.prepare('SELECT u.username,u.email,r.can_manage_users AS adm FROM ldap_users u LEFT JOIN roles r ON r.id=u.role_id').all())
+      consider('ldap', u.username, u.email, u.adm, 1);
+    return [...out.values()];
+  },
+
   updateAlertStateField(deviceId, field, value) {
     db.prepare(`UPDATE alert_state SET ${field}=? WHERE device_id=?`).run(value, deviceId);
   },

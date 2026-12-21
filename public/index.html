@@ -482,9 +482,9 @@ tr.clickable:hover td{background:var(--bg3)}
           </div>
 
           <div class="form-row" style="margin-bottom:10px">
-            <label>Recipients</label>
+            <label>Additional recipients (all sites)</label>
             <input type="text" id="alert-recipients" placeholder="user@company.com, ops@company.com">
-            <div style="font-size:11px;color:var(--text3);margin-top:3px">Comma-separated list of email addresses</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:3px">Optional extra addresses (e.g. a shared mailbox) that receive every alert. Per-user, per-site recipients are set below.</div>
           </div>
 
           <div style="border-top:0.5px solid var(--border);padding-top:14px;margin-bottom:10px">
@@ -549,6 +549,22 @@ tr.clickable:hover td{background:var(--bg3)}
           </div>
         </div>
       </div>
+        <div class="settings-card" id="alert-subs-card">
+          <div class="settings-card-title">Alert Recipients by User &amp; Site</div>
+          <div style="font-size:13px;color:var(--text2);margin-bottom:12px">Choose who gets email alerts and for which sites. <b>Administrators always receive all alerts</b> (needs an email address). LDAP users appear here after their first login; enter an email below if the directory has none on file.</div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+            <input type="text" id="subs-filter" placeholder="Filter users…" oninput="renderSubscribers()" style="max-width:240px">
+            <input type="text" id="subs-add-ldap" placeholder="Add LDAP username…" style="max-width:200px">
+            <button onclick="addLdapSubscriber()">Add</button>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>User</th><th>Role</th><th>Email</th><th>Alerts</th><th>Sites</th></tr></thead>
+              <tbody id="subs-tbody"><tr class="empty-row"><td colspan="5">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div style="margin-top:12px"><button class="primary" onclick="saveSubscribers()">Save recipients</button></div>
+        </div>
     </div>
     <div class="page" id="page-users">
       <div class="page-header">

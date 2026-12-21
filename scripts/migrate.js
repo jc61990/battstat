@@ -263,6 +263,41 @@ apply(19, 'encrypt_stored_credentials', (db) => {
   enc('alert_config', ['smtp_pass']);
 });
 
+apply(20, 'alert_subscriptions', (db) => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ldap_users (
+      username     TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL DEFAULT '',
+      email        TEXT NOT NULL DEFAULT '',
+      role_id      INTEGER,
+      last_login   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS alert_subscribers (
+      user_type TEXT NOT NULL,
+      username  TEXT NOT NULL,
+      email     TEXT NOT NULL DEFAULT '',
+      enabled   INTEGER NOT NULL DEFAULT 0,
+      all_sites INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_type, username)
+    );
+    CREATE TABLE IF NOT EXISTS alert_subscriber_sites (
+      user_type TEXT NOT NULL,
+      username  TEXT NOT NULL,
+      site_id   INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      PRIMARY KEY (user_type, username, site_id)
+    );
+  `);
+  // Seed LDAP users we already know about from past sessions / audit log
+  db.exec(`
+    INSERT OR IGNORE INTO ldap_users (username, display_name, role_id, last_login)
+      SELECT username, MAX(display_name), role_id, MAX(created_at) FROM sessions
+      WHERE user_type='ldap' GROUP BY username;
+    INSERT OR IGNORE INTO ldap_users (username, display_name, last_login)
+      SELECT username, username, MAX(ts) FROM audit_log
+      WHERE action='LOGIN_SUCCESS' AND detail='ldap' AND username != '' GROUP BY username;
+  `);
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

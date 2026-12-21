@@ -29,7 +29,9 @@ const HOST           = process.env.HOST            || '127.0.0.1';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN  || '';
 
 const app = express();
-app.set('trust proxy', false);
+// Trust X-Forwarded-For only from the local nginx reverse proxy (loopback), so the real client IP is
+// logged and rate-limited; direct connections cannot spoof it.
+app.set('trust proxy', 'loopback');
 
 app.use(helmet({
   contentSecurityPolicy: {
