@@ -122,29 +122,40 @@ function getAlerts(poll, device) {
   else if (poll.batt_run_time !== null && poll.batt_run_time <= 20)
     alerts.push({ level: 'yellow', msg: `Runtime low — ${poll.batt_run_time} min` });
 
-  const days = daysUntil(device.battery_installed
-    ? new Date(new Date(device.battery_installed).setFullYear(new Date(device.battery_installed).getFullYear() + 4)).toISOString().slice(0, 10)
-    : null);
+  const rdt = battReplaceDate(device.battery_installed);
+  const days = daysUntil(rdt ? ymd(rdt) : null);
   if (days !== null && days < 0)
     alerts.push({ level: 'red', msg: `Battery replacement overdue (${Math.abs(days)}d)` });
-  else if (days !== null && days < 180)
+  else if (days !== null && days < battWarnDays())
     alerts.push({ level: 'yellow', msg: `Battery replacement due in ${days}d` });
 
   if (poll.batt_replace_date) {
     const rd = daysUntil(poll.batt_replace_date);
     if (rd !== null && rd < 0)
       alerts.push({ level: 'red', msg: `UPS reports battery past replace date` });
-    else if (rd !== null && rd < 90)
+    else if (rd !== null && rd < battWarnDays())
       alerts.push({ level: 'yellow', msg: `UPS recommends battery replacement in ${rd}d` });
   }
 
   return alerts;
 }
 
+// Battery lifecycle settings (Alerting page): expected life in years, warning window in days
+function battLifeYears() { return state.battLife || 4; }
+function battWarnDays()  { return state.battWarn || 60; }
+function battReplaceDate(installedStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(installedStr || '');
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  d.setMonth(d.getMonth() + Math.round(battLifeYears() * 12));
+  return d;
+}
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
 function battLifePercent(device) {
   if (!device.battery_installed) return null;
   const installed = new Date(device.battery_installed);
-  const lifeMs = 4 * 365 * 86400000;
+  const lifeMs = battLifeYears() * 365.25 * 86400000;
   const elapsed = Date.now() - installed.getTime();
   const pct = Math.max(0, Math.min(100, 100 - (elapsed / lifeMs) * 100));
   return Math.round(pct);
@@ -216,16 +227,18 @@ function fmtInstalled(str) {
 function replacePill(device) {
   const installed = device.battery_installed;
   if (!installed) return '<span class="mono">—</span>';
-  const replaceDate = new Date(new Date(installed).setFullYear(new Date(installed).getFullYear() + 4));
-  const days = daysUntil(replaceDate.toISOString().slice(0, 10));
+  const replaceDate = battReplaceDate(installed);
+  if (!replaceDate) return '<span class="mono">—</span>';
+  const days = daysUntil(ymd(replaceDate));
   if (days === null) return '<span class="mono">—</span>';
-  const cls = days < 0 ? 'red' : days < 180 ? 'yellow' : 'green';
+  const cls = days < 0 ? 'red' : days < battWarnDays() ? 'yellow' : 'green';
   const lbl = days < 0 ? `Overdue ${Math.abs(days)}d` : days < 365 ? `${days}d` : fmtDate(replaceDate);
   return pillHtml(cls, lbl);
 }
 
 async function loadAll() {
   try {
+    apiFetch('/settings/battery').then(b => { state.battLife = b.life_years; state.battWarn = b.warn_days; renderAll(); }).catch(() => {});
     const [sites, devices, polls, me] = await Promise.all([
       apiFetch('/sites'),
       apiFetch('/devices'),
@@ -750,9 +763,7 @@ function openDrawer(deviceId) {
   const site = state.sites.find(si => si.id === d.site_id);
   const alerts = getAlerts(p, d);
   const lifePct = battLifePercent(d);
-  const installed4yr = d.battery_installed
-    ? new Date(new Date(d.battery_installed).setFullYear(new Date(d.battery_installed).getFullYear() + 4))
-    : null;
+  const installed4yr = battReplaceDate(d.battery_installed);
 
   document.getElementById('dr-title').textContent = d.name;
   document.getElementById('dr-sub').innerHTML = `${esc(p?.model_snmp || d.model || 'Unknown model')} · ${esc(site?.name || '')} · <a href="https://${esc(d.ip)}" target="_blank" rel="noopener" style="color:var(--blue);font-family:monospace;font-size:11px">${esc(d.ip)} ↗</a>`;
@@ -1084,6 +1095,7 @@ async function loadAlertConfig() {
     document.getElementById('alert-not-charging').checked     = cfg.alert_not_charging !== 0;
     document.getElementById('alert-battery-age').checked      = cfg.alert_battery_age !== 0;
     document.getElementById('alert-battery-age-years').value  = cfg.battery_age_years || 4;
+    document.getElementById('alert-battery-warn-days').value  = cfg.battery_warn_days || 60;
     document.getElementById('alert-high-load').checked        = cfg.alert_high_load !== 0;
     document.getElementById('alert-high-load-threshold').value= cfg.high_load_threshold || 80;
     document.getElementById('alert-high-temp').checked        = cfg.alert_high_temp !== 0;
@@ -1112,6 +1124,7 @@ async function saveAlertConfig() {
     alert_not_charging:   document.getElementById('alert-not-charging').checked,
     alert_battery_age:    document.getElementById('alert-battery-age').checked,
     battery_age_years:    parseFloat(document.getElementById('alert-battery-age-years').value) || 4,
+    battery_warn_days:    parseInt(document.getElementById('alert-battery-warn-days').value) || 60,
     alert_high_load:      document.getElementById('alert-high-load').checked,
     high_load_threshold:  parseInt(document.getElementById('alert-high-load-threshold').value) || 80,
     alert_high_temp:      document.getElementById('alert-high-temp').checked,
@@ -1123,6 +1136,7 @@ async function saveAlertConfig() {
   try {
     await apiFetch('/alert/config', { method: 'POST', body });
     toast('Alert settings saved', 'success');
+    state.battLife = body.battery_age_years; state.battWarn = body.battery_warn_days; renderAll();
     document.getElementById('alert-smtp-pass').value = '';
   } catch (e) { toast(e.message, 'error'); }
 }

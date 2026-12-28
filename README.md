@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.10.3**
+**Current version: 1.11.0**
 
 ---
 
@@ -272,6 +272,10 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.11.0
+- Battery lifecycle is now configurable (Alerting page): **battery life in years** (default 4) and **warning window in days** (default **60**, previously a fixed 180). Used by the dashboard Warning status, the "Replace by" column, the battery-life bar, status emails (UPS-reported replace date window, previously 90 days) and the battery-age alert.
+- Migration 22: `alert_config.battery_warn_days`. New read-only endpoint `GET /api/settings/battery` for the dashboard.
 
 ### 1.10.3
 - Administrators can now opt out of email alerts: untick "Alerts" on their row in Alert Recipients (default remains all alerts for all sites). Migration 21: `alert_subscribers.muted`.

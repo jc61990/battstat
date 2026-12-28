@@ -13,6 +13,8 @@ const POWER_EVENT_REASONS = new Set([
 const STATUS_LABEL = { red:'Critical', yellow:'Warning', unreachable:'Offline', green:'Healthy' };
 const STATUS_COLOR = { red:'#dc2626', yellow:'#d97706', unreachable:'#6b7280', green:'#16a34a' };
 
+let _warnDays = 60;   // set from alert config at the start of each check
+
 function battStatusFromPoll(poll) {
   if (!poll || !poll.reachable) return 'unreachable';
   const { batt_capacity: cap, batt_temperature: temp, batt_run_time: rt, batt_status: st, batt_replace_date: rd } = poll;
@@ -24,7 +26,7 @@ function battStatusFromPoll(poll) {
   if (cap  !== null && cap  < 40)  return 'yellow';
   if (temp !== null && temp >= 40) return 'yellow';
   if (rt   !== null && rt   < 20)  return 'yellow';
-  if (rd) { const d = new Date(rd); if (!isNaN(d) && (d - new Date()) / 86400000 < 90) return 'yellow'; }
+  if (rd) { const d = new Date(rd); if (!isNaN(d) && (d - new Date()) / 86400000 < _warnDays) return 'yellow'; }
   return 'green';
 }
 
@@ -214,6 +216,7 @@ async function fire(cfg, email, label, deviceName, deviceId, siteIdArg) {
 async function runAlertCheck(pollResults) {
   const cfg = db.getAlertConfig();
   if (!cfg || !cfg.enabled) return;
+  _warnDays = cfg.battery_warn_days || 60;
 
   const sites   = db.getSites();
   const devices = db.getDevices();

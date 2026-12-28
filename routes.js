@@ -148,6 +148,12 @@ router.post('/snmp/bulk-version', requirePerm('can_manage_snmp'), (req, res) => 
   } catch (e) { err(res, e.message); }
 });
 
+// Battery lifecycle settings needed by the dashboard (any logged-in user)
+router.get('/settings/battery', requireAuth, (req, res) => {
+  const c = db.getAlertConfig() || {};
+  ok(res, { life_years: c.battery_age_years || 4, warn_days: c.battery_warn_days || 60 });
+});
+
 // ── Alert config ──────────────────────────────────────────────────────────────
 router.get('/alert/config', requirePerm('can_manage_snmp'), (req, res) => {
   const cfg = db.getAlertConfig();

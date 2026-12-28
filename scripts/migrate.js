@@ -303,6 +303,12 @@ apply(21, 'alert_subscribers_muted', (db) => {
   if (!cols.includes('muted')) db.exec('ALTER TABLE alert_subscribers ADD COLUMN muted INTEGER NOT NULL DEFAULT 0');
 });
 
+apply(22, 'add_battery_warn_days', (db) => {
+  const cols = db.prepare('PRAGMA table_info(alert_config)').all().map(c => c.name);
+  if (!cols.includes('battery_warn_days'))
+    db.exec('ALTER TABLE alert_config ADD COLUMN battery_warn_days INTEGER NOT NULL DEFAULT 60');
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

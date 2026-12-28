@@ -193,6 +193,7 @@ db.exec(`
     alert_not_charging      INTEGER NOT NULL DEFAULT 1,
     alert_battery_age       INTEGER NOT NULL DEFAULT 1,
     battery_age_years       REAL    NOT NULL DEFAULT 4.0,
+    battery_warn_days       INTEGER NOT NULL DEFAULT 60,
     alert_recovery          INTEGER NOT NULL DEFAULT 1,
     alert_high_load         INTEGER NOT NULL DEFAULT 1,
     high_load_threshold     INTEGER NOT NULL DEFAULT 80,
@@ -622,7 +623,7 @@ module.exports = {
     db.prepare(`UPDATE alert_config SET
       enabled=?,smtp_host=?,smtp_port=?,smtp_secure=?,smtp_user=?,smtp_pass=?,
       smtp_from=?,recipients=?,alert_critical=?,alert_warning=?,alert_offline=?,reminder_hours=?,
-      alert_self_test_fail=?,alert_not_charging=?,alert_battery_age=?,battery_age_years=?,
+      alert_self_test_fail=?,alert_not_charging=?,alert_battery_age=?,battery_age_years=?,battery_warn_days=?,
       alert_recovery=?,alert_high_load=?,high_load_threshold=?,
       alert_high_temp=?,high_temp_threshold=?,alert_stale=?,stale_hours=?
       WHERE id=1`).run(
@@ -633,7 +634,8 @@ module.exports = {
       cfg.alert_critical?1:0, cfg.alert_warning?1:0, cfg.alert_offline?1:0,
       cfg.reminder_hours||24,
       cfg.alert_self_test_fail?1:0, cfg.alert_not_charging?1:0,
-      cfg.alert_battery_age?1:0, parseFloat(cfg.battery_age_years)||4.0,
+      cfg.alert_battery_age?1:0, Math.min(10, Math.max(0.5, parseFloat(cfg.battery_age_years)||4.0)),
+      Math.min(365, Math.max(1, parseInt(cfg.battery_warn_days)||60)),
       cfg.alert_recovery?1:0, cfg.alert_high_load?1:0, parseInt(cfg.high_load_threshold)||80,
       cfg.alert_high_temp?1:0, parseInt(cfg.high_temp_threshold)||35,
       cfg.alert_stale?1:0, parseInt(cfg.stale_hours)||2
