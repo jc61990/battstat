@@ -56,6 +56,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
+app.use('/api/system/ssl/import', express.json({ limit: '256kb' }));   // PFX/PEM uploads
 app.use(express.json({ limit: '64kb' }));
 app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
@@ -128,6 +129,7 @@ setInterval(() => db.pruneExpiredSessions(), 15 * 60 * 1000);
 server.listen(PORT, HOST, () => {
   console.log(`[server] BattStat running at http://${HOST}:${PORT}`);
   startPoller();
+  require('./dbtools').startAutoBackup();
   require('./pinger').startPingMonitor(require('./poller').broadcast);
   // Keep LDAP users' email / name / role fresh for alert routing (startup, then daily)
   const syncLdap = () => require('./auth/ldap').syncLdapUsers()
@@ -137,5 +139,6 @@ server.listen(PORT, HOST, () => {
   setInterval(syncLdap, 24 * 3600 * 1000);
 });
 
+// Exit non-zero after a staged restore so systemd (Restart=on-failure) restarts us and restore-boot.js applies it
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
 process.on('SIGINT',  () => { server.close(() => process.exit(0)); });

@@ -206,6 +206,9 @@ fi
 # -- Step 6/6: Start service ---------------------------------------------------
 header "Step 6/6: Start service"
 install_service  # Re-copy unit file in case it changed
+install_ssl_helper "$APP_DIR"   # root-owned helper for UI certificate installs
+migrate_nginx_ssl                # point nginx at the managed cert location (one-time)
+fix_permissions
 
 ROLLBACK_NEEDED=0  # Past the point of safe rollback
 

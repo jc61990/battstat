@@ -101,6 +101,8 @@ fi
 
 # -- Remove systemd unit -------------------------------------------------------
 header "Removing systemd service"
+systemctl disable --now battstat-ssl.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/battstat-ssl.path /etc/systemd/system/battstat-ssl.service /usr/local/sbin/battstat-ssl-apply
 if [ -f "$SERVICE_FILE" ]; then
   rm -f "$SERVICE_FILE"
   systemctl daemon-reload

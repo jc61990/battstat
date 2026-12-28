@@ -1,0 +1,82 @@
+#!/bin/bash
+# BattStat SSL helper -- runs as ROOT via systemd (battstat-ssl.service), triggered when the web UI writes
+# <data>/certs/reload-request. Installed to /usr/local/sbin (root-owned; the app user cannot modify it).
+# Inputs from the app are treated as untrusted: ids are whitelisted, files are size-capped, copied once into a
+# root-owned temp dir and re-validated/re-serialised with openssl before nginx ever sees them.
+set -uo pipefail
+umask 077
+
+DATA_DIR="${BATTSTAT_DATA_DIR:-/opt/battstat/data}"
+CERTS="${DATA_DIR}/certs"
+SSL_DIR="/etc/battstat/ssl"
+STATE_DIR="/var/lib/battstat-ssl"
+RESULT="${STATE_DIR}/result.json"
+MAX_BYTES=65536
+
+mkdir -p "$STATE_DIR" "$SSL_DIR"; chmod 755 "$STATE_DIR"; chmod 700 "$SSL_DIR"
+TMP="$(mktemp -d /run/battstat-ssl.XXXXXX)"
+trap 'rm -rf "$TMP"' EXIT
+
+ID=""; NONCE=""
+result() {   # result <ok:true|false> <message>
+  local msg; msg="$(printf '%s' "$2" | tr -d '"\\' | tr '\n' ' ' | cut -c1-300)"
+  printf '{"ok":%s,"message":"%s","id":"%s","nonce":"%s","time":%s}\n' "$1" "$msg" "$ID" "$NONCE" "$(date +%s)" > "${RESULT}.tmp"
+  chmod 644 "${RESULT}.tmp"; mv -f "${RESULT}.tmp" "$RESULT"
+  [ "$1" = "true" ] && exit 0 || exit 1
+}
+
+REQ="${CERTS}/reload-request"
+[ -f "$REQ" ] && [ ! -L "$REQ" ] || result false "No reload request found"
+ID="$(grep -m1 '^id=' "$REQ" | cut -d= -f2 | head -c 32)"
+NONCE="$(grep -m1 '^nonce=' "$REQ" | cut -d= -f2 | head -c 32 | tr -cd 'a-f0-9')"
+[[ "$ID" =~ ^[a-f0-9]{16}$ ]] || { ID=""; result false "Invalid certificate id"; }
+[[ "$ID" =~ ^[a-f0-9]{16}$ ]] || result false "Invalid certificate id"
+
+command -v nginx >/dev/null 2>&1 || result false "nginx is not installed"
+command -v openssl >/dev/null 2>&1 || result false "openssl is not installed"
+
+# The id directory must resolve inside the certs dir (no symlink tricks)
+SRC="$(readlink -f "${CERTS}/${ID}" 2>/dev/null)"
+[ "$SRC" = "$(readlink -f "$CERTS")/${ID}" ] || result false "Certificate path is not valid"
+for f in cert.pem key.pem; do
+  [ -f "${SRC}/${f}" ] && [ ! -L "${SRC}/${f}" ] || result false "Certificate file ${f} is missing"
+  [ "$(stat -c %s "${SRC}/${f}")" -le "$MAX_BYTES" ] || result false "Certificate file ${f} is too large"
+done
+
+# Copy once into a root-only temp dir, then validate the COPY
+head -c "$MAX_BYTES" "${SRC}/cert.pem" > "${TMP}/cert.in"
+head -c "$MAX_BYTES" "${SRC}/key.pem"  > "${TMP}/key.in"
+
+awk '/-----BEGIN CERTIFICATE-----/{p=1} p{print} /-----END CERTIFICATE-----/{p=0}' "${TMP}/cert.in" > "${TMP}/fullchain.pem"
+[ -s "${TMP}/fullchain.pem" ] || result false "No certificate found in file"
+openssl x509 -in "${TMP}/fullchain.pem" -noout 2>/dev/null || result false "Certificate could not be read"
+openssl x509 -in "${TMP}/fullchain.pem" -noout -checkend 0 >/dev/null 2>&1 || result false "Certificate has expired"
+openssl pkey -in "${TMP}/key.in" -out "${TMP}/privkey.pem" 2>/dev/null || result false "Private key could not be read"
+A="$(openssl x509 -in "${TMP}/fullchain.pem" -noout -pubkey 2>/dev/null | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum)"
+B="$(openssl pkey -in "${TMP}/privkey.pem" -pubout -outform DER 2>/dev/null | sha256sum)"
+[ -n "$A" ] && [ "$A" = "$B" ] || result false "Certificate and private key do not match"
+chmod 600 "${TMP}/privkey.pem"; chmod 644 "${TMP}/fullchain.pem"
+
+# Swap in atomically, keeping the previous set for rollback
+rm -rf "${SSL_DIR}/active.new"; mkdir -m 700 "${SSL_DIR}/active.new"
+cp "${TMP}/fullchain.pem" "${SSL_DIR}/active.new/fullchain.pem"
+cp "${TMP}/privkey.pem"   "${SSL_DIR}/active.new/privkey.pem"
+chmod 600 "${SSL_DIR}/active.new/privkey.pem"; chmod 644 "${SSL_DIR}/active.new/fullchain.pem"
+rm -rf "${SSL_DIR}/previous"
+[ -d "${SSL_DIR}/active" ] && mv "${SSL_DIR}/active" "${SSL_DIR}/previous"
+mv "${SSL_DIR}/active.new" "${SSL_DIR}/active"
+
+rollback() {
+  rm -rf "${SSL_DIR}/active"
+  [ -d "${SSL_DIR}/previous" ] && mv "${SSL_DIR}/previous" "${SSL_DIR}/active"
+}
+
+if ! NGOUT="$(nginx -t 2>&1)"; then
+  rollback
+  result false "nginx rejected the configuration, previous certificate restored. ${NGOUT##*$'\n'}"
+fi
+if ! systemctl reload nginx 2>/dev/null; then
+  rollback; nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null
+  result false "nginx reload failed, previous certificate restored"
+fi
+result true "Certificate installed and web server reloaded"

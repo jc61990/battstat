@@ -118,6 +118,72 @@ router.get('/system/version', requirePerm('can_manage_users'), async (req, res) 
   try { ok(res, await require('./system').checkVersion(req.query.refresh === '1')); }
   catch (e) { err(res, e.message, 500); }
 });
+// ── Database tools (administrators only) ─────────────────────────────────────
+const adm = requirePerm('can_manage_users');
+const xr  = (req, res, next) => req.get('X-Requested-With') === 'BattStat' ? next() : err(res, 'Missing request header', 403);
+const dbt = () => require('./dbtools');
+const aud = (req, action, detail, okFlag = true) => db.auditLog(req.session.username, req.ip, action, detail || '', '', okFlag);
+router.get('/system/db', adm, (req, res) => { try { ok(res, dbt().getStatus()); } catch (e) { err(res, e.message, 500); } });
+router.post('/system/db/backup', adm, xr, async (req, res) => {
+  try { const r = await dbt().createBackup('manual'); dbt().pruneBackups(); aud(req, 'DB_BACKUP', r.name); ok(res, r); }
+  catch (e) { aud(req, 'DB_BACKUP', e.message, false); err(res, e.message); }
+});
+router.get('/system/db/backup/:name', adm, (req, res) => {
+  try {
+    const p = dbt().backupPath(req.params.name);
+    if (!require('fs').existsSync(p)) return err(res, 'Not found', 404);
+    aud(req, 'DB_DOWNLOAD', req.params.name);
+    res.setHeader('Cache-Control', 'no-store');
+    res.download(p, req.params.name);
+  } catch (e) { err(res, e.message); }
+});
+router.delete('/system/db/backup/:name', adm, xr, (req, res) => {
+  try { dbt().deleteBackup(req.params.name); aud(req, 'DB_BACKUP_DELETE', req.params.name); ok(res, true); }
+  catch (e) { err(res, 'Could not delete backup'); }
+});
+router.post('/system/db/upload', adm, xr, async (req, res) => {
+  try { const r = await dbt().receiveUpload(req); aud(req, 'DB_UPLOAD', r.name); ok(res, r); }
+  catch (e) { aud(req, 'DB_UPLOAD', e.message, false); if (!res.headersSent) err(res, e.message); }
+});
+router.post('/system/db/restore', adm, xr, async (req, res) => {
+  const { name, confirm } = req.body || {};
+  if (confirm !== 'RESTORE') return err(res, 'Type RESTORE to confirm');
+  try {
+    const r = await dbt().stageRestore(name, req.session.username);
+    aud(req, 'DB_RESTORE', name);
+    ok(res, { ...r, restarting: true });
+    // let the response flush, then exit; systemd restarts the service and restore-boot.js swaps the file
+    setTimeout(() => process.exit(75), 1500);
+  } catch (e) { aud(req, 'DB_RESTORE', e.message, false); err(res, e.message); }
+});
+router.post('/system/db/compact', adm, xr, async (req, res) => {
+  try { const r = await dbt().compact(req.body && req.body.prune_days); aud(req, 'DB_COMPACT', `${r.before}->${r.after} bytes, pruned ${r.pruned_rows}`); ok(res, r); }
+  catch (e) { aud(req, 'DB_COMPACT', e.message, false); err(res, e.message); }
+});
+router.post('/system/db/check', adm, xr, async (req, res) => {
+  try { ok(res, await dbt().integrityCheck()); } catch (e) { err(res, e.message); }
+});
+
+// ── SSL certificates (administrators only) ───────────────────────────────────
+const ssl = () => require('./sslmgr');
+router.get('/system/ssl', adm, async (req, res) => { try { ok(res, await ssl().status()); } catch (e) { err(res, e.message, 500); } });
+router.post('/system/ssl/import', adm, xr, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = b.pfx_base64 ? await ssl().importPfx(b) : ssl().importPem(b);
+    aud(req, 'SSL_IMPORT', `${r.name} (${r.fingerprint})`); ok(res, r);
+  } catch (e) { aud(req, 'SSL_IMPORT', e.message, false); err(res, e.message); }
+});
+router.post('/system/ssl/select', adm, xr, (req, res) => {
+  try { const m = ssl().select(String((req.body || {}).id)); aud(req, 'SSL_SELECT', m.name); ok(res, m); } catch (e) { err(res, e.message); }
+});
+router.post('/system/ssl/reload', adm, xr, (req, res) => {
+  try { const r = ssl().requestReload(); aud(req, 'SSL_RELOAD', r.id); ok(res, r); } catch (e) { aud(req, 'SSL_RELOAD', e.message, false); err(res, e.message); }
+});
+router.delete('/system/ssl/:id', adm, xr, (req, res) => {
+  try { ssl().remove(req.params.id); aud(req, 'SSL_DELETE', req.params.id); ok(res, true); } catch (e) { err(res, e.message); }
+});
+
 router.get('/system/changelog', requirePerm('can_manage_users'), (req, res) => {
   const sys = require('./system');
   ok(res, { entries: sys.getChangelog(), build: sys.getBuildInfo() });

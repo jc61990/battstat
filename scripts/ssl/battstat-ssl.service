@@ -1,0 +1,10 @@
+[Unit]
+Description=BattStat - install selected TLS certificate and reload nginx
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/battstat-ssl-apply
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

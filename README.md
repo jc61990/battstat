@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.14.0**
+**Current version: 1.15.0**
 
 ---
 
@@ -228,7 +228,18 @@ setup_nginx battstat.yourdomain.com
 sudo systemctl restart battstat
 ```
 
-Installs nginx, generates a self-signed cert at `/etc/ssl/battstat/`, writes the site config, opens the firewall, and sets `HOST=127.0.0.1`, `HTTPS=true`, `ALLOWED_ORIGIN` in the service file.
+Installs nginx, generates a self-signed cert, writes the site config, opens the firewall, and sets `HOST=127.0.0.1`, `HTTPS=true`, `ALLOWED_ORIGIN` in the service file.
+
+### Using your own certificate (no command line)
+**Admin -> System -> SSL Certificate**:
+1. **Import**: upload a certificate + private key (PEM; optional key password and intermediate/chain file), or a **PFX/PKCS#12** file with its password. The cert must match the key and must not be expired; a warning shows if it doesn't cover your hostname.
+2. Pick it in the drop-down and click **Use selected certificate**.
+3. Click **Reload web server**. The page reports success or failure, and the previous certificate is restored automatically if nginx rejects the new one.
+
+How it works: nginx reads `/etc/battstat/ssl/active/{fullchain,privkey}.pem`. The web app runs unprivileged and only drops a request file; a small root-owned helper (`/usr/local/sbin/battstat-ssl-apply`, triggered by the `battstat-ssl.path` systemd unit) validates the files, installs them, runs `nginx -t` and reloads nginx. Imported certificates are stored in `data/certs/` (keys mode 600). Existing installs are migrated automatically by `upgrade.sh` (the old cert is kept and appears in the list; the nginx site file is backed up as `battstat.bak-ssl-*`).
+
+## Database tools
+**Admin -> System -> Database**: create/download/delete backups, upload a backup, **Restore**, **Compact** (VACUUM, optional pruning of old poll history) and an integrity check. Backups are stored in `data/backups/` (login sessions removed), an automatic backup runs daily (keeps 14; `BATTSTAT_AUTO_BACKUP=0` disables, `BATTSTAT_BACKUP_KEEP=N` changes the count). Restore takes a safety copy first, restarts the service, signs everyone out, and keeps the replaced database as `battstat.db.pre-restore-*` (last 2). **Keep a copy of `data/.secret.key`** - stored credentials are encrypted with it and it is not inside the backup files.
 
 ---
 
@@ -243,6 +254,8 @@ Set in `/etc/systemd/system/battstat.service`:
 | `DB_PATH` | `/opt/battstat/data/battstat.db` | SQLite database path |
 | `HTTPS` | _(unset)_ | Set `true` to enable `Secure` cookie flag |
 | `ALLOWED_ORIGIN` | _(unset)_ | Restrict WebSocket to this origin |
+| `BATTSTAT_AUTO_BACKUP` | `1` | Daily automatic database backup (`0` disables) |
+| `BATTSTAT_BACKUP_KEEP` | `14` | Automatic backups to keep |
 
 ---
 
@@ -272,6 +285,13 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.15.0
+- **System -> Database** tab: create, download, upload and delete backups; one-click **Restore** (safety copy first, automatic service restart, type RESTORE to confirm); **Compact** (VACUUM) with optional pruning of old poll history; integrity check. Daily automatic backups (keeps 14). Backups never contain login sessions; uploads are size-capped (1 GB) and fully validated before they can be restored.
+- **System -> SSL Certificate** tab: import a certificate + key (PEM, optional key password and chain) or a PFX file, choose it from a drop-down, **Use selected certificate**, then **Reload web server**. Shows the currently served certificate, expiry warnings and whether the live server matches. Automatic rollback if nginx rejects the new certificate.
+- Privilege separation: the web app stays unprivileged; a root-owned helper + systemd path unit install the certificate (input re-validated, ids whitelisted, no symlink following). `upgrade.sh`/`install.sh` install it and migrate nginx to `/etc/battstat/ssl/active/` automatically, adopting the existing certificate.
+- Mutating System endpoints require an `X-Requested-With` header (CSRF defense in depth) and are audit-logged (`DB_*`, `SSL_*`).
+- System page now has tabs (Overview / Database / SSL Certificate).
 
 ### 1.14.0
 - New **Admin -> System** page (administrators only), refreshed every 10 s:

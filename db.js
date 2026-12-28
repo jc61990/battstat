@@ -8,6 +8,7 @@ const secrets  = require('./secrets');
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'battstat.db');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+require('./restore-boot').applyPendingRestore(DB_PATH);   // staged restore (System -> Database)
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -713,4 +714,5 @@ module.exports = {
   getAuditLog(limit=200) {
     return db.prepare('SELECT * FROM audit_log ORDER BY ts DESC LIMIT ?').all(limit);
   },
+  getRaw() { return db; },   // used by dbtools (backup API, VACUUM)
 };

@@ -1,0 +1,9 @@
+[Unit]
+Description=BattStat - watch for TLS certificate reload requests
+
+[Path]
+PathChanged=/opt/battstat/data/certs/reload-request
+Unit=battstat-ssl.service
+
+[Install]
+WantedBy=multi-user.target

@@ -19,7 +19,7 @@ let state = {
 
 async function apiFetch(path, opts = {}) {
   const res = await fetch(API + path, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'BattStat' },
     ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -57,12 +57,12 @@ function nav(page, filter) {
   if (page === 'users') { if(typeof loadAdminData==='function'){loadAdminData();loadLdapConfig();} }
   if (page === 'audit') { if(typeof loadAuditLog==='function') loadAuditLog(); }
   if (_sysTimer) { clearInterval(_sysTimer); _sysTimer = null; }
-  if (page === 'system') { loadSystem(); _sysTimer = setInterval(() => loadSystem(true), 10000); }
+  if (page === 'system') { sysTab(_sys.tab || 'overview'); }
 }
 
 // -- System page ---------------------------------------------------------------
 let _sysTimer = null;
-const _sys = { info: null, ver: null, log: null };
+const _sys = { info: null, ver: null, log: null, tab: 'overview' };
 
 function fmtBytes(n) {
   if (n === null || n === undefined) return '—';

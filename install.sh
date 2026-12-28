@@ -65,6 +65,14 @@ if [ "$SETUP_NGINX" -eq 1 ]; then
   setup_nginx "$NGINX_HOSTNAME"
 fi
 
+if [ "$SETUP_NGINX" -eq 1 ]; then
+  install_ssl_helper "$APP_DIR"
+  if [ -n "${SELF_SIGNED_CRT:-}" ]; then
+    DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/import-cert.js" "$SELF_SIGNED_CRT" "$SELF_SIGNED_KEY" "Self-signed (installer)" >/dev/null 2>&1 || true
+  fi
+  fix_permissions
+fi
+
 if start_service; then
   header "Installation complete"
 
@@ -75,6 +83,7 @@ if start_service; then
     warn "Self-signed cert: your browser will show a security warning."
     echo "  Accept it, or install the cert in your browser/OS trust store:"
     echo "  /etc/ssl/certs/${NGINX_HOSTNAME}.crt"
+    echo "  To use your own certificate: Admin -> System -> SSL Certificate."
   else
     print_dashboard_url
   fi

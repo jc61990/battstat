@@ -254,6 +254,57 @@ fix_permissions() {
   fi
 }
 
+# -- SSL management (UI-driven certificate install) ----------------------------
+# Installs the root-owned helper + systemd path unit, and points the BattStat nginx site at
+# /etc/battstat/ssl/active/ so certificates chosen in System -> SSL Certificate can be applied
+# without the web app ever running as root. Safe to run repeatedly.
+install_ssl_helper() {
+  local src="${1:-$APP_DIR}"
+  command -v nginx &>/dev/null || { info "nginx not installed -- skipping SSL management setup"; return 0; }
+  command -v systemctl &>/dev/null || return 0
+  install -o root -g root -m 755 "${src}/scripts/ssl/battstat-ssl-apply" /usr/local/sbin/battstat-ssl-apply
+  install -o root -g root -m 644 "${src}/scripts/ssl/battstat-ssl.service" /etc/systemd/system/battstat-ssl.service
+  install -o root -g root -m 644 "${src}/scripts/ssl/battstat-ssl.path"    /etc/systemd/system/battstat-ssl.path
+  mkdir -p /etc/battstat/ssl && chmod 700 /etc/battstat/ssl
+  mkdir -p "${DATA_DIR}/certs" && chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/certs" && chmod 750 "${DATA_DIR}/certs"
+  systemctl daemon-reload
+  systemctl enable --now battstat-ssl.path >/dev/null 2>&1 || warn "Could not enable battstat-ssl.path"
+  success "SSL management helper installed"
+}
+
+migrate_nginx_ssl() {
+  local conf=""
+  for c in /etc/nginx/sites-available/battstat /etc/nginx/conf.d/battstat.conf; do [ -f "$c" ] && conf="$c" && break; done
+  [ -n "$conf" ] || return 0
+  command -v nginx &>/dev/null || return 0
+  if grep -q '/etc/battstat/ssl/active/' "$conf"; then return 0; fi
+
+  local crt key
+  crt="$(grep -m1 -E '^\s*ssl_certificate\s' "$conf" | awk '{print $2}' | tr -d ';')"
+  key="$(grep -m1 -E '^\s*ssl_certificate_key\s' "$conf" | awk '{print $2}' | tr -d ';')"
+  if [ ! -f "$crt" ] || [ ! -f "$key" ]; then warn "Could not find the current nginx certificate files -- skipping SSL migration"; return 0; fi
+
+  info "Moving nginx certificate to the managed location..."
+  mkdir -p /etc/battstat/ssl/active && chmod 700 /etc/battstat/ssl /etc/battstat/ssl/active
+  cp "$crt" /etc/battstat/ssl/active/fullchain.pem
+  cp "$key" /etc/battstat/ssl/active/privkey.pem
+  chmod 644 /etc/battstat/ssl/active/fullchain.pem; chmod 600 /etc/battstat/ssl/active/privkey.pem
+  cp -p "$conf" "${conf}.bak-ssl-$(date +%Y%m%d%H%M%S)"
+  sed -i -E 's|^(\s*ssl_certificate\s+).*;|\1/etc/battstat/ssl/active/fullchain.pem;|; s|^(\s*ssl_certificate_key\s+).*;|\1/etc/battstat/ssl/active/privkey.pem;|' "$conf"
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx 2>/dev/null || true
+    success "nginx now uses /etc/battstat/ssl/active/"
+    # adopt the existing cert into the certificate list shown in the UI
+    DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/import-cert.js" "$crt" "$key" "Existing certificate" 2>/dev/null \
+      && success "Existing certificate added to the SSL list" || true
+    chown -R "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/certs" 2>/dev/null || true
+  else
+    warn "nginx test failed after migration -- restoring previous config"
+    cp -p "$(ls -t ${conf}.bak-ssl-* | head -1)" "$conf"
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true
+  fi
+}
+
 # -- Systemd -------------------------------------------------------------------
 install_service() {
   info "Installing systemd service..."
@@ -427,6 +478,15 @@ setup_nginx() {
     info "Certificate already exists -- skipping generation"
   fi
 
+  # Managed location used by the SSL tab (System -> SSL Certificate)
+  mkdir -p /etc/battstat/ssl/active && chmod 700 /etc/battstat/ssl /etc/battstat/ssl/active
+  if [ ! -f /etc/battstat/ssl/active/fullchain.pem ]; then
+    cp "${cert_dir}/${hostname}.crt" /etc/battstat/ssl/active/fullchain.pem
+    cp "${cert_dir}/${hostname}.key" /etc/battstat/ssl/active/privkey.pem
+    chmod 644 /etc/battstat/ssl/active/fullchain.pem; chmod 600 /etc/battstat/ssl/active/privkey.pem
+    SELF_SIGNED_CRT="${cert_dir}/${hostname}.crt"; SELF_SIGNED_KEY="${cert_dir}/${hostname}.key"
+  fi
+
   # Write nginx site config
   local nginx_conf="/etc/nginx/sites-available/battstat"
   # Fedora/RHEL uses conf.d instead of sites-available
@@ -448,8 +508,8 @@ server {
     listen 443 ssl;
     server_name ${hostname};
 
-    ssl_certificate     ${cert_dir}/${hostname}.crt;
-    ssl_certificate_key ${cert_dir}/${hostname}.key;
+    ssl_certificate     /etc/battstat/ssl/active/fullchain.pem;
+    ssl_certificate_key /etc/battstat/ssl/active/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
     ssl_session_cache   shared:SSL:10m;
