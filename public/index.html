@@ -72,6 +72,11 @@ label{font-size:12px;color:var(--text2);display:block;margin-bottom:4px;font-wei
 .user-badge{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .main{flex:1;min-width:0;padding:24px;overflow-x:hidden}
 .page{display:none}.page.active{display:block}
+/* All Devices: title, filters and column headings stay put; only the rows scroll */
+#page-devices.active{display:flex;flex-direction:column;height:calc(100vh - 48px);height:calc(100dvh - 48px);min-height:360px}
+#page-devices .page-header,#page-devices .filter-bar{flex:none}
+#page-devices .table-wrap{flex:0 1 auto;min-height:0;overflow:auto}
+#page-devices th{z-index:2}
 .page-header{margin-bottom:20px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .page-title{font-size:20px;font-weight:600}
 .page-sub{font-size:13px;color:var(--text2);margin-top:2px}
