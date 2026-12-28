@@ -598,6 +598,15 @@ module.exports = {
     return [...out.values()];
   },
 
+  savePingStatus(deviceId, ok, rtt) {
+    db.prepare(`INSERT INTO ping_status (device_id,ok,rtt_ms,checked_at) VALUES (?,?,?,unixepoch())
+      ON CONFLICT(device_id) DO UPDATE SET ok=excluded.ok, rtt_ms=excluded.rtt_ms, checked_at=unixepoch()`)
+      .run(deviceId, ok, rtt ?? null);
+  },
+  getPingStatusAll() {
+    return db.prepare('SELECT p.device_id, p.ok, p.rtt_ms, p.checked_at, d.site_id FROM ping_status p JOIN devices d ON d.id=p.device_id').all();
+  },
+
   updateAlertStateField(deviceId, field, value) {
     db.prepare(`UPDATE alert_state SET ${field}=? WHERE device_id=?`).run(value, deviceId);
   },

@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.12.2**
+**Current version: 1.13.0**
 
 ---
 
@@ -272,6 +272,13 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.13.0
+- New **Ping** column (All Devices, between Status and Device): green **OK** if the last ICMP ping got a reply, red **Fail** if not, grey if unknown/stale (>1 h). Hover for age and round-trip time.
+- Device side panel: a **Ping** button next to the IP sends 3 echoes on demand and shows replies and average latency (needs the *poll* permission; limited to one ping per device every 5 s; recorded in the audit log).
+- Scheduled background ping: **1 echo per device every 5 minutes**, paced 300 ms apart (about 0.3 packets/s for ~95 devices); a failed echo is confirmed with 3 more before the device is marked Fail. Change with `BATTSTAT_PING_INTERVAL_MIN` in the service environment (`0` disables it; the column then only updates from the Ping button).
+- Pings never create alerts or emails. Migration 23: `ping_status` table.
+- If `ping` isn't permitted for the service, the column shows "—" and the scheduled run stops quietly.
 
 ### 1.12.2
 - "No SNMP" detection now starts with a low-noise ping check: 3 ICMP echoes, one per second, only for a device that did not answer SNMP. If it replies to ping the device is shown as "No SNMP" (up, SNMP off/blocked). If ICMP is blocked, the TCP probe (443/80/22/23) is used as before.

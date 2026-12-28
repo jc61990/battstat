@@ -309,6 +309,17 @@ apply(22, 'add_battery_warn_days', (db) => {
     db.exec('ALTER TABLE alert_config ADD COLUMN battery_warn_days INTEGER NOT NULL DEFAULT 60');
 });
 
+apply(23, 'add_ping_status', (db) => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ping_status (
+      device_id  INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+      ok         INTEGER,
+      rtt_ms     REAL,
+      checked_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+  `);
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

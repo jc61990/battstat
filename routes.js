@@ -106,6 +106,24 @@ router.delete('/devices/:id', requirePerm('can_edit_devices'), (req, res) => {
   } catch (e) { err(res, e.message); }
 });
 
+// ICMP ping status (never alerts). Filtered to the sites this user may see.
+router.get('/ping/latest', requireAuth, (req, res) => {
+  const allowed = getAllowedSites(req.session);
+  const rows = db.getPingStatusAll().filter(r => !allowed || allowed.includes(r.site_id));
+  ok(res, rows);
+});
+router.post('/devices/:id/ping', requirePerm('can_poll'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  const d = db.getDevice(id);
+  const allowed = getAllowedSites(req.session);
+  if (!d || (allowed && !allowed.includes(d.site_id))) return err(res, 'Not found', 404);
+  try {
+    const r = await require('./pinger').pingNow(id);
+    db.auditLog(req.session.username, req.ip, 'PING_DEVICE', d.name, d.ip, true);
+    ok(res, r);
+  } catch (e) { err(res, e.message, e.message.startsWith('Please wait') ? 429 : 400); }
+});
+
 router.get('/poll/latest',         requireAuth,          (req, res) => ok(res, db.getLatestPollAll()));
 router.get('/poll/history/:id',    requireAuth,          (req, res) => {
   const limit = Math.min(parseInt(req.query.limit)||288, 1440);

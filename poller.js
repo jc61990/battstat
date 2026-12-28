@@ -583,24 +583,8 @@ function probeHostAlive(ip, ports = [443, 80, 22, 23], timeoutMs = 2000) {
   return Promise.all(ports.map(tryPort)).then(r => r.find(p => p !== null) ?? null);
 }
 
-// Low-noise ICMP check: a few echo requests, one per second. Uses the system `ping`
-// binary with a fixed argument list (the IP is validated first -- no shell, no injection).
-// Returns 'alive' | 'dead' | 'unavailable' (no ping binary / not permitted).
-const PING_COUNT = 3, PING_INTERVAL_S = 1;
-function pingHost(ip) {
-  const net = require('net');
-  if (!net.isIP(ip)) return Promise.resolve('unavailable');
-  const { execFile } = require('child_process');
-  return new Promise((resolve) => {
-    execFile('ping', ['-n', '-c', String(PING_COUNT), '-i', String(PING_INTERVAL_S), '-W', '2', ip],
-      { timeout: (PING_COUNT * PING_INTERVAL_S + 6) * 1000 },
-      (err) => {
-        if (!err) return resolve('alive');                       // exit 0: at least one reply
-        if (err.code === 1) return resolve('dead');              // exit 1: no replies
-        resolve('unavailable');                                  // ENOENT, exit 2 (not permitted), timeout
-      });
-  });
-}
+// Low-noise ICMP check (3 echoes, 1s apart) via pinger.js. Returns 'alive' | 'dead' | 'unavailable'.
+function pingHost(ip) { return require('./pinger').ping(ip, 3).then(r => r.state); }
 
 // Don't re-probe a non-responding device on every poll cycle: reuse the verdict for 10 minutes.
 const NO_REPLY_CACHE = new Map();   // device ip -> { at, kind, port }
@@ -695,4 +679,4 @@ function pollSingleDevice(deviceId) {
   });
 }
 
-module.exports = { startPoller, stopPoller, restartPoller, pollSingleDevice, registerWsClient, unregisterWsClient };
+module.exports = { broadcast, startPoller, stopPoller, restartPoller, pollSingleDevice, registerWsClient, unregisterWsClient };

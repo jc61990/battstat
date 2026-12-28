@@ -2,6 +2,7 @@
 
 const API = '/api';
 let state = {
+  pings: {},
   sites: [],
   devices: [],
   polls: {},
@@ -204,6 +205,39 @@ function pillHtml(cls, text) {
   return `<span class="pill pill-${cls}">${text}</span>`;
 }
 
+// ICMP ping status (state.pings[device_id] = {ok, rtt_ms, checked_at})
+function pingPill(deviceId) {
+  const r = state.pings && state.pings[deviceId];
+  if (!r || r.ok === null || r.ok === undefined) return pillHtml('gray', '—');
+  const age = Math.floor(Date.now() / 1000) - r.checked_at;
+  const mins = Math.max(0, Math.round(age / 60));
+  const when = mins < 1 ? 'just now' : mins < 90 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+  if (age > 3600) return `<span class="pill pill-gray" title="Last ping ${when}">?</span>`;
+  const title = `Last ping ${when}` + (r.ok && r.rtt_ms != null ? `, ${r.rtt_ms} ms` : '');
+  return r.ok ? `<span class="pill pill-green" title="${title}">OK</span>` : `<span class="pill pill-red" title="${title}">Fail</span>`;
+}
+
+async function pingDevice(id) {
+  const btn = document.getElementById('dr-ping-btn'), out = document.getElementById('dr-ping-res');
+  if (btn) { btn.disabled = true; btn.textContent = 'Pinging…'; }
+  if (out) out.textContent = '';
+  try {
+    const r = await apiFetch(`/devices/${id}/ping`, { method: 'POST', body: {} });
+    if (r.state === 'unavailable') throw new Error('Ping is not available on the server');
+    state.pings[id] = { device_id: id, ok: r.state === 'alive' ? 1 : 0, rtt_ms: r.avg_ms, checked_at: Math.floor(Date.now() / 1000) };
+    if (out) {
+      out.style.color = r.state === 'alive' ? 'var(--green-text)' : 'var(--red-text)';
+      out.textContent = r.state === 'alive' ? `${r.received}/${r.sent} replies` + (r.avg_ms != null ? `, avg ${r.avg_ms} ms` : '') : 'No reply';
+    }
+    renderAll();
+  } catch (e) {
+    if (out) { out.style.color = 'var(--red-text)'; out.textContent = e.message; }
+  } finally {
+    const b = document.getElementById('dr-ping-btn');
+    if (b) { b.disabled = false; b.textContent = 'Ping'; }
+  }
+}
+
 function snmpOff(p) { return !!(p && p.raw_error && p.raw_error.startsWith('SNMP not responding (device is up')); }
 
 function statusPill(status, poll) {
@@ -241,6 +275,7 @@ function replacePill(device) {
 
 async function loadAll() {
   try {
+    apiFetch('/ping/latest').then(rows => { state.pings = {}; for (const r of rows) state.pings[r.device_id] = r; renderAll(); }).catch(() => {});
     apiFetch('/settings/battery').then(b => { state.battLife = b.life_years; state.battWarn = b.warn_days; renderAll(); }).catch(() => {});
     const [sites, devices, polls, me] = await Promise.all([
       apiFetch('/sites'),
@@ -690,7 +725,7 @@ function renderDeviceTable() {
 
   const tbody = document.getElementById('device-tbody');
   if (!devs.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="16">No devices match current filters</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="17">No devices match current filters</td></tr>`;
     return;
   }
 
@@ -702,6 +737,7 @@ function renderDeviceTable() {
     const load = p?.output_load !== null && p?.output_load !== undefined ? `${p.output_load}%` : '—';
     return `<tr class="clickable" onclick="openDrawer(${d.id})">
       <td>${statusPill(s, p)}</td>
+      <td>${pingPill(d.id)}</td>
       <td style="font-weight:500;max-width:120px">${esc(d.name)}</td>
       <td style="max-width:110px">${esc(site?.name || '')}</td>
       <td>${esc(d.floor)}</td>
@@ -769,7 +805,8 @@ function openDrawer(deviceId) {
   const installed4yr = battReplaceDate(d.battery_installed);
 
   document.getElementById('dr-title').textContent = d.name;
-  document.getElementById('dr-sub').innerHTML = `${esc(p?.model_snmp || d.model || 'Unknown model')} · ${esc(site?.name || '')} · <a href="https://${esc(d.ip)}" target="_blank" rel="noopener" style="color:var(--blue);font-family:monospace;font-size:11px">${esc(d.ip)} ↗</a>`;
+  document.getElementById('dr-sub').innerHTML = `${esc(p?.model_snmp || d.model || 'Unknown model')} · ${esc(site?.name || '')} · <a href="https://${esc(d.ip)}" target="_blank" rel="noopener" style="color:var(--blue);font-family:monospace;font-size:11px">${esc(d.ip)} ↗</a>`
+    + (currentUser?.permissions?.can_poll ? ` <button class="sm" id="dr-ping-btn" onclick="pingDevice(${d.id})" style="padding:1px 8px;font-size:11px;margin-left:4px">Ping</button><span id="dr-ping-res" style="font-size:11px;margin-left:6px"></span>` : '');
 
   const progColor = lifePct !== null ? (lifePct > 50 ? '#639922' : lifePct > 20 ? '#ef9f27' : '#e24b4a') : '#888';
   const chargeColor = p?.batt_capacity > 50 ? '#639922' : p?.batt_capacity > 25 ? '#ef9f27' : '#e24b4a';
@@ -1294,6 +1331,11 @@ function connectWs() {
   ws.onmessage = (e) => {
     try {
       const { event, data } = JSON.parse(e.data);
+      if (event === 'ping_update') {
+        state.pings = {};
+        for (const r of data) if (!state.allowedSiteIds || state.allowedSiteIds.includes(r.site_id)) state.pings[r.device_id] = r;
+        renderAll();
+      }
       if (event === 'poll_complete') {
         for (const item of data) {
           const prevPoll = state.polls[item.device_id];
