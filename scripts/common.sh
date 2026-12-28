@@ -56,7 +56,7 @@ ensure_dependencies() {
   detect_distro
   info "Checking system dependencies..."
   local pkgs=() cmd
-  for cmd in git curl rsync openssl sqlite3; do
+  for cmd in git curl rsync openssl sqlite3 ping; do
     command -v "$cmd" &>/dev/null || pkgs+=("$cmd")
   done
 
@@ -66,6 +66,8 @@ ensure_dependencies() {
     for cmd in "${pkgs[@]}"; do
       case "$DISTRO:$cmd" in
         debian:sqlite3) inst+=("sqlite3") ;;
+        debian:ping) inst+=("iputils-ping") ;;
+        fedora:ping|rhel:ping) inst+=("iputils") ;;
         fedora:sqlite3|rhel:sqlite3) inst+=("sqlite") ;;
         *) inst+=("$cmd") ;;
       esac

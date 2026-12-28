@@ -509,6 +509,7 @@ async function pollDevice(device, cfg) {
       const result = await trySnmpGet(device, cfg, oids, version, combo.auth, combo.priv);
 
       if (result.ok) {
+        NO_REPLY_CACHE.delete(device.ip);
         // Save discovered SNMP version if auto-detected fallback
         if (setting === 'auto' && version !== 'v3') {
           setDiscoveredSnmpVersion(device.id, version);
@@ -582,13 +583,49 @@ function probeHostAlive(ip, ports = [443, 80, 22, 23], timeoutMs = 2000) {
   return Promise.all(ports.map(tryPort)).then(r => r.find(p => p !== null) ?? null);
 }
 
+// Low-noise ICMP check: a few echo requests, one per second. Uses the system `ping`
+// binary with a fixed argument list (the IP is validated first -- no shell, no injection).
+// Returns 'alive' | 'dead' | 'unavailable' (no ping binary / not permitted).
+const PING_COUNT = 3, PING_INTERVAL_S = 1;
+function pingHost(ip) {
+  const net = require('net');
+  if (!net.isIP(ip)) return Promise.resolve('unavailable');
+  const { execFile } = require('child_process');
+  return new Promise((resolve) => {
+    execFile('ping', ['-n', '-c', String(PING_COUNT), '-i', String(PING_INTERVAL_S), '-W', '2', ip],
+      { timeout: (PING_COUNT * PING_INTERVAL_S + 6) * 1000 },
+      (err) => {
+        if (!err) return resolve('alive');                       // exit 0: at least one reply
+        if (err.code === 1) return resolve('dead');              // exit 1: no replies
+        resolve('unavailable');                                  // ENOENT, exit 2 (not permitted), timeout
+      });
+  });
+}
+
+// Don't re-probe a non-responding device on every poll cycle: reuse the verdict for 10 minutes.
+const NO_REPLY_CACHE = new Map();   // device ip -> { at, kind, port }
+const NO_REPLY_TTL_MS = 10 * 60 * 1000;
+
 async function classifyNoReply(device, snmpError) {
-  try {
-    const port = await probeHostAlive(device.ip);
-    if (port !== null)
-      return `${SNMP_OFF_PREFIX}, answers on tcp/${port}) -- SNMP may be disabled, blocked by the card's access list, or firewalled. [${snmpError}]`;
-  } catch (_) {}
-  return `Device not responding (no SNMP or TCP reply) -- device may be down or unreachable. [${snmpError}]`;
+  const hit = NO_REPLY_CACHE.get(device.ip);
+  let v = hit && (Date.now() - hit.at) < NO_REPLY_TTL_MS ? hit : null;
+  if (!v) {
+    v = { at: Date.now(), kind: 'down', port: null };
+    try {
+      const icmp = await pingHost(device.ip);
+      if (icmp === 'alive') v.kind = 'ping';
+      else {
+        const port = await probeHostAlive(device.ip);      // ICMP may be blocked: fall back to TCP
+        if (port !== null) { v.kind = 'tcp'; v.port = port; }
+      }
+    } catch (_) {}
+    NO_REPLY_CACHE.set(device.ip, v);
+  }
+  if (v.kind === 'ping')
+    return `${SNMP_OFF_PREFIX}, replies to ping) -- SNMP may be disabled, blocked by the card's access list, or firewalled. [${snmpError}]`;
+  if (v.kind === 'tcp')
+    return `${SNMP_OFF_PREFIX}, answers on tcp/${v.port}) -- SNMP may be disabled, blocked by the card's access list, or firewalled. [${snmpError}]`;
+  return `Device not responding (no SNMP, ping or TCP reply) -- device may be down or unreachable. [${snmpError}]`;
 }
 
 // ── Poll cycle ────────────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.12.1**
+**Current version: 1.12.2**
 
 ---
 
@@ -272,6 +272,12 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.12.2
+- "No SNMP" detection now starts with a low-noise ping check: 3 ICMP echoes, one per second, only for a device that did not answer SNMP. If it replies to ping the device is shown as "No SNMP" (up, SNMP off/blocked). If ICMP is blocked, the TCP probe (443/80/22/23) is used as before.
+- Noise control: the verdict for a non-responding device is cached for 10 minutes, so a dead or SNMP-less device is probed at most once per 10 minutes, not on every poll. Healthy devices are never pinged.
+- Pings never create alerts or emails; they only change the label/reason of a device that is already failing SNMP polls.
+- Dependency check now installs `ping` (iputils) if missing. The service runs without extra privileges and relies on unprivileged ICMP sockets (`net.ipv4.ping_group_range`, enabled by default on Ubuntu); if ping is not permitted, BattStat silently falls back to the TCP probe.
 
 ### 1.12.1
 - A small, faint "BattStat vX.Y.Z" watermark under the Sign out button shows the running version (read from the server, so it always matches what is deployed). `/api/status` now includes `version`.
