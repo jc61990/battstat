@@ -9,7 +9,8 @@ const { restartPoller, pollSingleDevice } = require('./poller');
 function ok(res, data)           { res.json({ ok: true, data }); }
 function err(res, msg, code=400) { res.status(code).json({ ok: false, error: msg }); }
 
-router.get('/status', requireAuth, (req, res) => ok(res, { status: 'running', time: new Date().toISOString() }));
+const APP_VERSION = require('./package.json').version;
+router.get('/status', requireAuth, (req, res) => ok(res, { status: 'running', version: APP_VERSION, time: new Date().toISOString() }));
 
 // Returns the list of site IDs this session is allowed to see, or null for unrestricted
 function getAllowedSites(session) {

@@ -1457,6 +1457,11 @@ async function loadCurrentUser() {
   }
 }
 
+let _appVersion = '';
+function loadVersion() {
+  apiFetch('/status').then(s => { _appVersion = s.version || ''; renderUserBadge(); }).catch(() => {});
+}
+
 function renderUserBadge() {
   const el = document.getElementById('user-badge');
   if (!el || !currentUser) return;
@@ -1464,6 +1469,7 @@ function renderUserBadge() {
     <span style="font-size:12px;color:var(--text2)">${esc(currentUser.display_name || currentUser.username)}</span>
     <span style="font-size:11px;padding:2px 6px;border-radius:10px;background:var(--blue-bg);color:var(--blue-text)">${esc(currentUser.role_name)}</span>
     <button class="sm" onclick="doLogout()" style="margin-left:4px">Sign out</button>
+    <span id="app-version" style="flex-basis:100%;font-size:10px;letter-spacing:.04em;color:var(--text3);opacity:.55;user-select:none">${_appVersion ? 'BattStat v' + esc(_appVersion) : ''}</span>
   `;
 }
 
@@ -1921,4 +1927,4 @@ function switchTab(page, tabId, btn) {
 }
 
 
-loadCurrentUser().then(() => { loadAll(); connectWs(); });
+loadCurrentUser().then(() => { loadAll(); connectWs(); loadVersion(); });

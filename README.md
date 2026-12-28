@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.12.0**
+**Current version: 1.12.1**
 
 ---
 
@@ -272,6 +272,9 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.12.1
+- A small, faint "BattStat vX.Y.Z" watermark under the Sign out button shows the running version (read from the server, so it always matches what is deployed). `/api/status` now includes `version`.
 
 ### 1.12.0
 - SNMP-not-listening detection: when a device doesn't answer SNMP, BattStat now probes TCP 443/80/22/23. If the device answers (or actively refuses) it is marked **"No SNMP"** (device is up, SNMP disabled/blocked) instead of plain Offline; if nothing answers it stays Offline (device down/unreachable). The reason is shown in the device list, alerts list and offline emails.
