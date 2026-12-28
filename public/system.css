@@ -1,5 +1,5 @@
-/* System page */
-#page-system{--text3:var(--text2);--ok:#5f9e2a;--warn:#ef9f27;--crit:#e24b4a;--line:#378add;--num:"Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",sans-serif}
+/* System page + fleet battery (also on the Overview dashboard) */
+#ov-battery,#page-system{--text3:var(--text2);--ok:#5f9e2a;--warn:#ef9f27;--crit:#e24b4a;--line:#378add;--num:"Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",sans-serif}
 #sys-tabs{display:flex;gap:22px;margin-bottom:20px;border-bottom:1px solid var(--border)}
 #sys-tabs button{border:0;border-radius:0;background:none;padding:8px 0 10px;color:var(--text2);font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}
 #sys-tabs button:hover{color:var(--text)}
@@ -8,15 +8,16 @@
 
 /* hero: one battery cell per device */
 .sx-hero{padding:4px 0 26px}
+#ov-battery .sx-hero{padding-top:0}
 .sx-hero h2{font-family:var(--num);font-size:30px;line-height:1.15;font-weight:600;margin-bottom:4px;text-wrap:balance}
 .sx-hero p{color:var(--text2);margin-bottom:16px}
 .sx-batt{display:flex;align-items:center}
-.sx-case{flex:1;min-width:0;height:148px;border:3px solid var(--text2);border-radius:16px;padding:8px;display:grid;grid-template-rows:repeat(5,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
+.sx-case{flex:1;min-width:0;height:148px;border:3px solid var(--text2);border-radius:16px;padding:8px;display:grid;grid-template-rows:repeat(var(--rows,5),1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 .sx-nub{width:11px;height:56px;background:var(--text2);border-radius:0 7px 7px 0}
-#page-system .sx-cell{padding:0;border:0;border-radius:3px;min-width:0;background:var(--c)}
-#page-system .sx-cell.off{background:none;box-shadow:inset 0 0 0 1.5px var(--border2)}
-#page-system .sx-cell.nosnmp{background:repeating-linear-gradient(135deg,var(--border2) 0 3px,transparent 3px 7px);box-shadow:inset 0 0 0 1.5px var(--border2)}
-#page-system .sx-cell:hover{outline:2px solid var(--text);outline-offset:1px}
+.sx-hero .sx-cell{padding:0;border:0;border-radius:3px;min-width:0;background:var(--c)}
+.sx-hero .sx-cell.off{background:none;box-shadow:inset 0 0 0 1.5px var(--border2)}
+.sx-hero .sx-cell.nosnmp{background:repeating-linear-gradient(135deg,var(--border2) 0 3px,transparent 3px 7px);box-shadow:inset 0 0 0 1.5px var(--border2)}
+.sx-hero .sx-cell:hover{outline:2px solid var(--text);outline-offset:1px}
 .sx-key{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:12px;font-size:13px;color:var(--text2)}
 .sx-key b{color:var(--text);font-weight:600}
 .sx-key .sx-cell{display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px}
@@ -69,4 +70,4 @@
 #sys-ssl .form-group{margin-bottom:12px;max-width:460px}
 #sys-ssl select{width:auto}
 @media(max-width:1250px){.sx-vitals{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 32px}.sx-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){.sx-vitals,.sx-facts,.sx-log{grid-template-columns:minmax(0,1fr)}.sx-case{height:auto;aspect-ratio:16/9;grid-template-rows:repeat(8,1fr)}.sx-hero h2{font-size:24px}}
+@media(max-width:760px){.sx-vitals,.sx-facts,.sx-log{grid-template-columns:minmax(0,1fr)}.sx-case{height:max(148px,calc(var(--mrows,8)*34px));grid-template-rows:repeat(var(--mrows,8),1fr)}.sx-hero h2{font-size:24px}}

@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.16.1**
+**Current version: 1.17.0**
 
 ---
 
@@ -285,6 +285,9 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.17.0
+- The **fleet battery** (one cell per device) is now at the top of the Overview dashboard for all users. Hover a cell for the device and its alerts, click to open it. Users limited to certain sites see only their own devices. It stays on the System page too.
 
 ### 1.16.1
 - **All Devices**: the title, Export/Add buttons, filters, search and column headings now stay at the top of the screen while the device rows scroll.

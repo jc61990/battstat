@@ -1,8 +1,8 @@
-// System page, Overview tab: fleet battery, version strip, vitals, server details, change log.
+// Fleet battery (Overview dashboard + System page) and the System page Overview tab: version strip, vitals, server details, change log.
 'use strict';
 const sxTip = document.createElement('div');
 sxTip.className = 'sx-tip';
-document.getElementById('page-system').appendChild(sxTip);
+document.body.appendChild(sxTip);
 function sxShowTip(html, x, y) {
   sxTip.innerHTML = html; sxTip.style.display = 'block';
   const w = sxTip.offsetWidth, h = sxTip.offsetHeight;
@@ -28,7 +28,7 @@ function sxHero() {
   return `<div class="sx-hero">
     <h2>${silent ? `${total - silent} of ${total} UPS devices are reporting in` : `All ${total} UPS devices are reporting in`}</h2>
     <p>Each cell is one device. Click a cell to open it.</p>
-    <div class="sx-batt sx-live"><div class="sx-case" role="group" aria-label="Devices by battery status">${list.map(x =>
+    <div class="sx-batt sx-live"><div class="sx-case" style="--rows:${total <= 12 ? 1 : total <= 24 ? 2 : total <= 45 ? 3 : 5};--mrows:${Math.min(8, Math.ceil(total / 12))}" role="group" aria-label="Devices by battery status">${list.map(x =>
       `<button tabindex="-1" ${sxCell(x.k)} data-dev="${+x.d.id}" aria-label="${esc(x.d.name)}"></button>`).join('')}</div><div class="sx-nub"></div></div>
     <div class="sx-key">${SX_KINDS.filter(k => n(k[0])).map(k => `<span><i ${sxCell(k[0])}></i><b>${n(k[0])}</b> ${k[1]}</span>`).join('')}</div></div>`;
 }
@@ -111,8 +111,16 @@ function renderSystem() {
   sxHideTip();
 }
 
-(function wire() {
-  const el = document.getElementById('sys-body');
+// Overview dashboard, visible to every user (state.devices is already limited to the sites they may see)
+function renderFleetBattery() {
+  const el = document.getElementById('ov-battery');
+  if (!el || el.querySelector('.sx-live:hover')) return;   // don't redraw under the pointer
+  el.innerHTML = state.devices.length ? sxHero() : '';
+}
+if (state.devices.length) renderFleetBattery();
+
+for (const id of ['sys-body', 'ov-battery']) {
+  const el = document.getElementById(id);
   el.addEventListener('click', (e) => { const b = e.target.closest('[data-dev]'); if (b) { sxHideTip(); openDrawer(+b.dataset.dev); } });
   el.addEventListener('mousemove', (e) => {
     const cell = e.target.closest('[data-dev]'), plot = e.target.closest('.sx-plot[data-key]');
@@ -131,4 +139,4 @@ function renderSystem() {
     } else sxHideTip();
   });
   el.addEventListener('mouseleave', sxHideTip);
-})();
+}

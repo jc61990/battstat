@@ -513,6 +513,7 @@ function updateNavBadges() {
 }
 
 function renderOverview() {
+  if (typeof renderFleetBattery === 'function') renderFleetBattery();
   // Show restricted access banner if user is limited to specific sites
   const banner = document.getElementById('site-restriction-banner');
   if (banner) {
