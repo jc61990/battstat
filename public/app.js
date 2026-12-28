@@ -1163,6 +1163,25 @@ async function bulkSetSnmpVersion() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+const REM_DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+const remMode = () => (document.querySelector('input[name=rem-mode]:checked') || {}).value || 'interval';
+function remModeUi() {
+  const s = remMode() === 'schedule';
+  document.getElementById('rem-interval').style.display = s ? 'none' : 'flex';
+  document.getElementById('rem-schedule').style.display = s ? '' : 'none';
+}
+function showReminderCfg(cfg) {
+  const on = String(cfg.reminder_days || '').split(',');
+  document.getElementById('rem-days').innerHTML = REM_DAYS.map(([n, l]) =>
+    `<label style="display:flex;align-items:center;gap:5px;font-weight:400;cursor:pointer"><input type="checkbox" value="${n}" ${on.includes(String(n)) ? 'checked' : ''}> ${l}</label>`).join('');
+  document.getElementById('rem-time').value = cfg.reminder_time || '11:00';
+  document.getElementById('rem-tz').textContent = cfg.timezone ? `(${cfg.timezone})` : '';
+  document.getElementById('rem-next').textContent = !cfg.next_reminder ? '' : !cfg.enabled ? 'Email alerts are turned off, so no reminders will be sent.'
+    : 'Next reminder: ' + new Date(cfg.next_reminder * 1000).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: cfg.timezone });
+  document.querySelector(`input[name=rem-mode][value=${cfg.reminder_mode === 'schedule' ? 'schedule' : 'interval'}]`).checked = true;
+  remModeUi();
+}
+
 async function loadAlertConfig() {
   try {
     const cfg = await apiFetch('/alert/config');
@@ -1190,6 +1209,7 @@ async function loadAlertConfig() {
     document.getElementById('alert-stale').checked            = cfg.alert_stale !== 0;
     document.getElementById('alert-stale-hours').value        = cfg.stale_hours || 2;
     document.getElementById('alert-reminder-hours').value     = cfg.reminder_hours || 24;
+    showReminderCfg(cfg);
   } catch (e) { toast('Failed to load alert config', 'error'); }
 }
 
@@ -1219,9 +1239,14 @@ async function saveAlertConfig() {
     alert_stale:          document.getElementById('alert-stale').checked,
     stale_hours:          parseInt(document.getElementById('alert-stale-hours').value) || 2,
     reminder_hours:       parseInt(document.getElementById('alert-reminder-hours').value) || 24,
+    reminder_mode:        remMode(),
+    reminder_days:        [...document.querySelectorAll('#rem-days input:checked')].map(x => +x.value),
+    reminder_time:        document.getElementById('rem-time').value,
   };
+  if (body.reminder_mode === 'schedule' && !body.reminder_days.length) return toast('Pick at least one day for reminders', 'error');
+  if (body.reminder_mode === 'schedule' && !body.reminder_time) return toast('Pick a time for reminders', 'error');
   try {
-    await apiFetch('/alert/config', { method: 'POST', body });
+    showReminderCfg(await apiFetch('/alert/config', { method: 'POST', body }));
     toast('Alert settings saved', 'success');
     state.battLife = body.battery_age_years; state.battWarn = body.battery_warn_days; renderAll();
     document.getElementById('alert-smtp-pass').value = '';

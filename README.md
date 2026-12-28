@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.17.0**
+**Current version: 1.18.0**
 
 ---
 
@@ -161,7 +161,9 @@ Configured under **Alerting** in the Admin section (requires Administrator role)
 
 **Behavior:**
 - Alert fires immediately on status change
-- Reminder fires after the configured interval (default 24h) if the condition persists
+- Reminders repeat while the condition persists, in one of two modes (Alert Settings -> Reminders):
+  - **Every few hours**: after the configured interval (default 24h; battery age repeats weekly)
+  - **Only on certain days**: on the weekdays you check, at the time you set (server time zone), e.g. Mon and Thu at 11:00. If the service is down at that time, reminders still go out if it is back within 2 hours; otherwise they wait for the next scheduled day
 - Alert state clears automatically when the device recovers
 
 **SMTP settings:** host, port, username, password, from address, TLS toggle. Use **Send test email** to verify before enabling.
@@ -285,6 +287,11 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.18.0
+- **Reminder schedule** (Alert Settings -> Reminders): send reminder emails only on the weekdays you check, at a set time, e.g. Mon and Thu at 11:00. The page shows the next send time. Applies to every repeating alert, including battery age. New problems, power events and recoveries are still emailed immediately. Existing installs keep the current every-N-hours behaviour until changed.
+- Alert checks no longer overlap, so a large batch of reminders cannot be sent twice.
+- Migration 24: `reminder_mode`, `reminder_days`, `reminder_time`, `reminder_sched_at` in `alert_config`.
 
 ### 1.17.0
 - The **fleet battery** (one cell per device) is now at the top of the Overview dashboard for all users. Hover a cell for the device and its alerts, click to open it. Users limited to certain sites see only their own devices. It stays on the System page too.

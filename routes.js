@@ -257,16 +257,21 @@ router.get('/settings/battery', requireAuth, (req, res) => {
 });
 
 // ── Alert config ──────────────────────────────────────────────────────────────
+const alertCfgView = (cfg) => ({
+  ...cfg, smtp_pass: cfg.smtp_pass ? '********' : '',
+  next_reminder: require('./schedule').nextSlot(cfg, Math.floor(Date.now() / 1000)),
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
 router.get('/alert/config', requirePerm('can_manage_snmp'), (req, res) => {
   const cfg = db.getAlertConfig();
-  ok(res, { ...cfg, smtp_pass: cfg.smtp_pass ? '********' : '' });
+  ok(res, alertCfgView(cfg));
 });
 
 router.post('/alert/config', requirePerm('can_manage_snmp'), async (req, res) => {
   try {
     const saved = db.saveAlertConfig(req.body);
     db.auditLog(req.session.username, req.ip, 'UPDATE_ALERT_CONFIG', 'alert', '', true);
-    ok(res, { ...saved, smtp_pass: saved.smtp_pass ? '********' : '' });
+    ok(res, alertCfgView(saved));
   } catch (e) { err(res, e.message); }
 });
 

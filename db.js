@@ -651,12 +651,22 @@ module.exports = {
     return r;
   },
   saveAlertConfig(cfg) {
+    const { parseDays, TIME_RE } = require('./schedule');
+    const cur  = db.prepare('SELECT reminder_mode,reminder_days,reminder_time,reminder_sched_at FROM alert_config WHERE id=1').get();
+    const mode = cfg.reminder_mode === undefined ? cur.reminder_mode : (cfg.reminder_mode === 'schedule' ? 'schedule' : 'interval');
+    const days = cfg.reminder_days === undefined ? cur.reminder_days : parseDays(cfg.reminder_days).join(',');
+    const time = cfg.reminder_time === undefined ? cur.reminder_time : String(cfg.reminder_time);
+    if (!TIME_RE.test(time)) throw new Error('Reminder time must be HH:MM');
+    if (mode === 'schedule' && !days) throw new Error('Pick at least one day for reminders');
+    const changed = mode !== cur.reminder_mode || days !== cur.reminder_days || time !== cur.reminder_time;
+    const schedAt = changed ? Math.floor(Date.now() / 1000) : cur.reminder_sched_at;
     db.prepare(`UPDATE alert_config SET
       enabled=?,smtp_host=?,smtp_port=?,smtp_secure=?,smtp_user=?,smtp_pass=?,
       smtp_from=?,recipients=?,alert_critical=?,alert_warning=?,alert_offline=?,reminder_hours=?,
       alert_self_test_fail=?,alert_not_charging=?,alert_battery_age=?,battery_age_years=?,battery_warn_days=?,
       alert_recovery=?,alert_high_load=?,high_load_threshold=?,
-      alert_high_temp=?,high_temp_threshold=?,alert_stale=?,stale_hours=?
+      alert_high_temp=?,high_temp_threshold=?,alert_stale=?,stale_hours=?,
+      reminder_mode=?,reminder_days=?,reminder_time=?,reminder_sched_at=?
       WHERE id=1`).run(
       cfg.enabled?1:0, cfg.smtp_host||'', cfg.smtp_port||587, cfg.smtp_secure?1:0,
       cfg.smtp_user||'',
@@ -669,7 +679,8 @@ module.exports = {
       Math.min(365, Math.max(1, parseInt(cfg.battery_warn_days)||60)),
       cfg.alert_recovery?1:0, cfg.alert_high_load?1:0, parseInt(cfg.high_load_threshold)||80,
       cfg.alert_high_temp?1:0, parseInt(cfg.high_temp_threshold)||35,
-      cfg.alert_stale?1:0, parseInt(cfg.stale_hours)||2
+      cfg.alert_stale?1:0, parseInt(cfg.stale_hours)||2,
+      mode, days, time, schedAt
     );
     return this.getAlertConfig();
   },

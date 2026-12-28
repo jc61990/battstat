@@ -1,6 +1,7 @@
 'use strict';
 const db = require('./db');
 const { sendAlert } = require('./mailer');
+const schedule = require('./schedule');
 
 const OFFLINE_THRESHOLD = 2;
 
@@ -216,7 +217,16 @@ async function fire(cfg, email, label, deviceName, deviceId, siteIdArg) {
   }
 }
 
+// Scheduled reminders can mean many emails at once. Never let the next poll start a second
+// check while one is still sending, or devices still in the queue would be emailed twice.
+let _running = false;
 async function runAlertCheck(pollResults) {
+  if (_running) return;
+  _running = true;
+  try { await checkAll(pollResults); } finally { _running = false; }
+}
+
+async function checkAll(pollResults) {
   const cfg = db.getAlertConfig();
   if (!cfg || !cfg.enabled) return;
   _warnDays = cfg.battery_warn_days || 60;
@@ -224,7 +234,8 @@ async function runAlertCheck(pollResults) {
   const sites   = db.getSites();
   const devices = db.getDevices();
   const now     = Math.floor(Date.now() / 1000);
-  const reminderSec = (cfg.reminder_hours || 24) * 3600;
+  // first alert goes out straight away; repeats follow the interval or the weekly schedule
+  const due = (last, intervalSec) => !last || schedule.reminderDue(cfg, last, now, intervalSec);
 
   for (const result of pollResults) {
     const device = devices.find(d => d.id === result.device_id);
@@ -296,7 +307,7 @@ async function runAlertCheck(pollResults) {
         // Capacity dropped 5+ points since last poll
         if (!notChargingAt) {
           db.updateAlertStateField(device.id, 'not_charging_at', now);
-        } else if ((now - notChargingAt) > 3600 && (!state.last_alerted_at || (now - state.last_alerted_at) > reminderSec)) {
+        } else if ((now - notChargingAt) > 3600 && due(state.last_alerted_at)) {
           const email = buildSimpleEmail(device, site, poll, '📉', '#d97706', 'Battery Not Charging',
             [['📉', `Capacity dropped from ${lastCap}% to ${poll.batt_capacity}%`],
              poll.batt_run_time !== null ? ['⏱️', `Current runtime: ${poll.batt_run_time} minutes`] : null].filter(Boolean),
@@ -318,7 +329,7 @@ async function runAlertCheck(pollResults) {
         const maxYears = parseFloat(cfg.battery_age_years) || 4.0;
         if (ageYears >= maxYears) {
           const lastAlerted = state?.age_alerted_at || 0;
-          if (!lastAlerted || (now - lastAlerted) > 7 * 86400) { // weekly reminder
+          if (due(lastAlerted, 7 * 86400)) { // weekly, or on the reminder schedule
             const email = buildSimpleEmail(device, site, poll, '🗓️', '#d97706', 'Battery Age Exceeded',
               [['🗓️', `Battery installed: ${device.battery_installed}`],
                ['📊', `Age: ${ageYears.toFixed(1)} years (threshold: ${maxYears} years)`],
@@ -336,7 +347,7 @@ async function runAlertCheck(pollResults) {
     if (reachable && cfg.alert_high_load && poll.output_load !== null) {
       const threshold = parseInt(cfg.high_load_threshold) || 80;
       const loadAlertedAt = state?.load_alerted_at || 0;
-      if (poll.output_load >= threshold && (now - loadAlertedAt) > reminderSec) {
+      if (poll.output_load >= threshold && due(loadAlertedAt)) {
         const email = buildSimpleEmail(device, site, poll, '📊', '#d97706', 'High Output Load',
           [['📊', `Output load: <strong>${poll.output_load}%</strong> (threshold: ${threshold}%)`],
            poll.batt_capacity !== null ? ['🔋', `Battery charge: ${poll.batt_capacity}%`] : null,
@@ -354,7 +365,7 @@ async function runAlertCheck(pollResults) {
     if (reachable && cfg.alert_high_temp && poll.batt_temperature !== null) {
       const threshold = parseInt(cfg.high_temp_threshold) || 35;
       const tempAlertedAt = state?.temp_alerted_at || 0;
-      if (poll.batt_temperature >= threshold && (now - tempAlertedAt) > reminderSec) {
+      if (poll.batt_temperature >= threshold && due(tempAlertedAt)) {
         const email = buildSimpleEmail(device, site, poll, '🌡️', '#d97706', 'High Temperature',
           [['🌡️', `Battery temperature: <strong>${poll.batt_temperature}°C</strong> (threshold: ${threshold}°C)`],
            poll.batt_capacity !== null ? ['🔋', `Battery charge: ${poll.batt_capacity}%`] : null].filter(Boolean),
@@ -372,7 +383,7 @@ async function runAlertCheck(pollResults) {
       const staleThreshold = (parseInt(cfg.stale_hours) || 2) * 3600;
       const staleAlertedAt = state?.stale_alerted_at || 0;
       const lastPoll = poll.polled_at;
-      if ((now - lastPoll) > staleThreshold && (now - staleAlertedAt) > reminderSec) {
+      if ((now - lastPoll) > staleThreshold && due(staleAlertedAt)) {
         const hoursAgo = Math.round((now - lastPoll) / 3600);
         const email = buildSimpleEmail(device, site, poll, '🕐', '#6b7280', 'Device Not Polling',
           [['🕐', `Last successful poll: ${hoursAgo} hour${hoursAgo !== 1 ? 's' : ''} ago`],
@@ -405,7 +416,7 @@ async function runAlertCheck(pollResults) {
     }
 
     const alreadyAlerted = state?.alerted_status === status;
-    const reminderDue    = alreadyAlerted && state.last_alerted_at && (now - state.last_alerted_at) >= reminderSec;
+    const reminderDue    = alreadyAlerted && schedule.reminderDue(cfg, state.last_alerted_at, now);
 
     if (!alreadyAlerted || reminderDue) {
       const label = STATUS_LABEL[status];

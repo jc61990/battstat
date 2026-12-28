@@ -320,6 +320,15 @@ apply(23, 'add_ping_status', (db) => {
   `);
 });
 
+apply(24, 'alert_reminder_schedule', (db) => {
+  const cols = db.prepare('PRAGMA table_info(alert_config)').all().map(c => c.name);
+  const add = (c, def) => { if (!cols.includes(c)) db.exec(`ALTER TABLE alert_config ADD COLUMN ${c} ${def}`); };
+  add('reminder_mode',     "TEXT NOT NULL DEFAULT 'interval'");
+  add('reminder_days',     "TEXT NOT NULL DEFAULT '1,4'");
+  add('reminder_time',     "TEXT NOT NULL DEFAULT '11:00'");
+  add('reminder_sched_at', 'INTEGER NOT NULL DEFAULT 0');
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

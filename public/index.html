@@ -551,9 +551,17 @@ tr.clickable:hover td{background:var(--bg3)}
                 </div>
 
                 <div style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-top:4px">Reminders</div>
-                <div style="display:flex;align-items:center;gap:6px">
+                <div style="font-size:12px;color:var(--text2)">New problems are always emailed right away. This sets when repeats go out for problems that are still open.</div>
+                <label style="display:flex;align-items:center;gap:7px;font-weight:400;cursor:pointer"><input type="radio" name="rem-mode" style="width:auto;flex:none;margin:0" value="interval" onchange="remModeUi()"> Every few hours</label>
+                <div id="rem-interval" style="display:flex;align-items:center;gap:6px;padding-left:22px">
                   <input type="number" id="alert-reminder-hours" value="24" min="1" max="168" style="width:60px">
                   <span style="font-size:12px;color:var(--text2)">hours between reminders</span>
+                </div>
+                <label style="display:flex;align-items:center;gap:7px;font-weight:400;cursor:pointer"><input type="radio" name="rem-mode" style="width:auto;flex:none;margin:0" value="schedule" onchange="remModeUi()"> Only on certain days</label>
+                <div id="rem-schedule" style="padding-left:22px">
+                  <div id="rem-days" style="display:flex;flex-wrap:wrap;gap:6px 12px;margin-bottom:8px"></div>
+                  <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)">at <input type="time" id="rem-time" aria-label="Reminder time" style="width:130px"> <span id="rem-tz"></span></div>
+                  <div id="rem-next" style="font-size:12px;color:var(--text2);margin-top:6px"></div>
                 </div>
               </div>
             </div>
