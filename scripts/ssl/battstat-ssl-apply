@@ -13,7 +13,7 @@ STATE_DIR="/var/lib/battstat-ssl"
 RESULT="${STATE_DIR}/result.json"
 MAX_BYTES=65536
 
-mkdir -p "$STATE_DIR" "$SSL_DIR"; chmod 755 "$STATE_DIR"; chmod 700 "$SSL_DIR"
+mkdir -p "$STATE_DIR" "$SSL_DIR"; chmod 755 "$STATE_DIR" /etc/battstat "$SSL_DIR"   # directories are readable (public cert); private keys stay 0600 root
 TMP="$(mktemp -d /run/battstat-ssl.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -58,7 +58,7 @@ B="$(openssl pkey -in "${TMP}/privkey.pem" -pubout -outform DER 2>/dev/null | sh
 chmod 600 "${TMP}/privkey.pem"; chmod 644 "${TMP}/fullchain.pem"
 
 # Swap in atomically, keeping the previous set for rollback
-rm -rf "${SSL_DIR}/active.new"; mkdir -m 700 "${SSL_DIR}/active.new"
+rm -rf "${SSL_DIR}/active.new"; mkdir -m 755 "${SSL_DIR}/active.new"
 cp "${TMP}/fullchain.pem" "${SSL_DIR}/active.new/fullchain.pem"
 cp "${TMP}/privkey.pem"   "${SSL_DIR}/active.new/privkey.pem"
 chmod 600 "${SSL_DIR}/active.new/privkey.pem"; chmod 644 "${SSL_DIR}/active.new/fullchain.pem"

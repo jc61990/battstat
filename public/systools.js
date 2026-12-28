@@ -9,9 +9,9 @@ function sysTab(t) {
   if (_sslPoll) { clearInterval(_sslPoll); _sslPoll = null; }
   for (const k of ['overview', 'database', 'ssl']) {
     const b = document.getElementById('sys-tab-' + k);
-    if (b) b.classList.toggle('primary', k === t);
+    if (b) b.setAttribute('aria-selected', k === t);
   }
-  document.getElementById('sys-body').style.display = t === 'overview' ? 'grid' : 'none';
+  document.getElementById('sys-body').style.display = t === 'overview' ? 'block' : 'none';
   document.getElementById('sys-db').style.display  = t === 'database' ? 'block' : 'none';
   document.getElementById('sys-ssl').style.display = t === 'ssl' ? 'block' : 'none';
   if (t === 'overview') { loadSystem(); _sysTimer = setInterval(() => loadSystem(true), 10000); }
@@ -51,9 +51,9 @@ async function loadDbTools() {
              <button onclick="dbCheck(this)">Check integrity</button></div>
            <div id="db-msg" style="margin-top:10px;font-size:12px"></div>`
           + note('Compacting reclaims unused space and defragments the file. Runs while the app is online; takes a few seconds.'));
-  } catch (e) { el.innerHTML = card('Database', `<div style="color:var(--red)">${esc(e.message)}</div>`); }
+  } catch (e) { el.innerHTML = card('Database', `<div style="color:var(--red-text)">${esc(e.message)}</div>`); }
 }
-const dbMsg = (t, bad) => { const m = document.getElementById('db-msg'); if (m) { m.style.color = bad ? 'var(--red)' : 'var(--green)'; m.textContent = t; } };
+const dbMsg = (t, bad) => { const m = document.getElementById('db-msg'); if (m) { m.style.color = bad ? 'var(--red-text)' : 'var(--green-text)'; m.textContent = t; } };
 async function busyBtn(btn, label, fn) {
   const old = btn.textContent; btn.disabled = true; btn.textContent = label;
   try { return await fn(); } finally { btn.disabled = false; btn.textContent = old; }
@@ -96,8 +96,8 @@ async function dbCompact(btn) {
     const d = document.getElementById('db-prune').value;
     if (d && !confirm(`Permanently delete poll history older than ${d} days?`)) return;
     const r = await busyBtn(btn, 'Compacting…', () => apiFetch('/system/db/compact', { method: 'POST', body: { prune_days: d ? +d : 0 } }));
-    dbMsg(`Done: ${fmtBytes(r.before)} → ${fmtBytes(r.after)}` + (r.pruned_rows ? `, ${r.pruned_rows} old poll rows removed` : '')); loadDbTools();
-    setTimeout(() => dbMsg(`Last compact: ${fmtBytes(r.before)} → ${fmtBytes(r.after)}`), 100);
+    await loadDbTools();
+    dbMsg(`Done: ${fmtBytes(r.before)} → ${fmtBytes(r.after)}` + (r.pruned_rows ? `, ${r.pruned_rows} old poll rows removed` : ''));
   } catch (e) { dbMsg(e.message, true); }
 }
 async function dbCheck(btn) {
@@ -134,7 +134,7 @@ async function loadSsl(keepForm) {
           <button onclick="sslSelect(this)" ${s.certs.length ? '' : 'disabled'}>Use selected certificate</button>
           <button class="primary" onclick="sslReload(this)" ${s.certs.length ? '' : 'disabled'}>Reload web server</button></div>`
           + note('Step 1: pick a certificate and click <b>Use selected certificate</b>. Step 2: click <b>Reload web server</b> to make it live. Your browser reconnects automatically; the dashboard is unavailable for under a second.')
-          + (needsReload ? note('The selected certificate is not live yet. Click <b>Reload web server</b>.', 'var(--yellow)') : '')
+          + (needsReload ? note('The selected certificate is not live yet. Click <b>Reload web server</b>.', 'var(--yellow-text)') : '')
           + (lr ? note(`Last apply: ${lr.ok ? pillHtml('green', 'OK') : pillHtml('red', 'Failed')} ${esc(lr.message)} (${fmtTs(lr.time)})`) : '')
           + '<div id="ssl-msg" style="font-size:12px;margin-top:8px"></div>')
       + card('Installed certificates', rows ? `<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Name</th><th>Covers</th><th>Issuer</th><th>Expires</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div style="font-size:12px;color:var(--text3)">None yet.</div>')
@@ -154,7 +154,7 @@ async function loadSsl(keepForm) {
             <button class="primary" onclick="sslImportPfx(this)">Import</button></div>
           <div id="imp-msg" style="font-size:12px;margin-top:8px"></div>`
           + note('The private key is stored only on this server (restricted file permissions) and is never sent back to the browser. Expired certificates and cert/key mismatches are rejected.'));
-  } catch (e) { el.innerHTML = card('SSL Certificate', `<div style="color:var(--red)">${esc(e.message)}</div>`); }
+  } catch (e) { el.innerHTML = card('SSL Certificate', `<div style="color:var(--red-text)">${esc(e.message)}</div>`); }
 }
 function impTab(t) {
   document.getElementById('imp-pem').style.display = t === 'pem' ? 'block' : 'none';
@@ -164,7 +164,7 @@ function impTab(t) {
 }
 const readText = (inp) => new Promise((ok, no) => { const f = inp.files[0]; if (!f) return ok(''); if (f.size > 60000) return no(new Error(f.name + ' is too large')); const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('Could not read file')); r.readAsText(f); });
 const readB64 = (inp) => new Promise((ok, no) => { const f = inp.files[0]; if (!f) return ok(''); if (f.size > 70000) return no(new Error(f.name + ' is too large')); const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Could not read file')); r.readAsDataURL(f); });
-const impMsg = (t, bad) => { const m = document.getElementById('imp-msg'); if (m) { m.style.color = bad ? 'var(--red)' : 'var(--green)'; m.textContent = t; } };
+const impMsg = (t, bad) => { const m = document.getElementById('imp-msg'); if (m) { m.style.color = bad ? 'var(--red-text)' : 'var(--green-text)'; m.textContent = t; } };
 function impDone(r) {
   toast('Certificate imported: ' + r.name, 'success');
   loadSsl().then(() => impMsg(`Imported "${r.name}" (${(r.names || []).join(', ')}). ${(r.warnings || []).join(' ')} Now select it above and reload the web server.`));
@@ -207,10 +207,10 @@ async function sslReload(btn) {
           clearInterval(_sslPoll); _sslPoll = null; btn.disabled = false;
           await loadSsl();
           const mm = document.getElementById('ssl-msg');
-          if (mm) { mm.style.color = r.ok ? 'var(--green)' : 'var(--red)'; mm.textContent = r.ok ? 'Done. The new certificate is live. Refresh your browser tab (Ctrl+F5) to see it.' : 'Failed: ' + r.message; }
+          if (mm) { mm.style.color = r.ok ? 'var(--green-text)' : 'var(--red-text)'; mm.textContent = r.ok ? 'Done. The new certificate is live. Refresh your browser tab (Ctrl+F5) to see it.' : 'Failed: ' + r.message; }
         }
       } catch (_) {}
-      if (n > 30) { clearInterval(_sslPoll); _sslPoll = null; btn.disabled = false; m.style.color = 'var(--red)'; m.textContent = 'No response from the helper. On the server run: systemctl status battstat-ssl.path'; }
+      if (n > 30) { clearInterval(_sslPoll); _sslPoll = null; btn.disabled = false; m.style.color = 'var(--red-text)'; m.textContent = 'No response from the helper. On the server run: systemctl status battstat-ssl.path'; }
     }, 1000);
-  } catch (e) { m.style.color = 'var(--red)'; m.textContent = e.message; }
+  } catch (e) { m.style.color = 'var(--red-text)'; m.textContent = e.message; }
 }

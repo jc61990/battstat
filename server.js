@@ -129,6 +129,7 @@ setInterval(() => db.pruneExpiredSessions(), 15 * 60 * 1000);
 server.listen(PORT, HOST, () => {
   console.log(`[server] BattStat running at http://${HOST}:${PORT}`);
   startPoller();
+  require('./system').startSampler();
   require('./dbtools').startAutoBackup();
   require('./pinger').startPingMonitor(require('./poller').broadcast);
   // Keep LDAP users' email / name / role fresh for alert routing (startup, then daily)

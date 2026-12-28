@@ -43,6 +43,27 @@ async function cpuPercent() {
   return dt > 0 ? Math.round((1 - (b.idle - a.idle) / dt) * 1000) / 10 : 0;
 }
 
+// Two hours of CPU / memory / load history, in memory only (one sample per 30 s, ~240 points)
+const HISTORY_MAX = 240;
+const history = [];
+let _lastCpu = null;
+function sample() {
+  try {
+    const now = cpuTimes(), m = memInfo();
+    if (now && _lastCpu && now.total > _lastCpu.total) {
+      history.push({
+        t: Math.floor(Date.now() / 1000),
+        cpu: Math.round((1 - (now.idle - _lastCpu.idle) / (now.total - _lastCpu.total)) * 1000) / 10,
+        mem: m.total ? Math.round(m.used / m.total * 1000) / 10 : null,
+        load: Math.round(os.loadavg()[0] * 100) / 100,
+      });
+      if (history.length > HISTORY_MAX) history.shift();
+    }
+    _lastCpu = now;
+  } catch (_) {}
+}
+function startSampler() { sample(); setTimeout(sample, 5000).unref(); setInterval(sample, 30000).unref(); }
+
 function memInfo() {
   const s = readFile('/proc/meminfo');
   const kb = (k) => { const m = s && new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(s); return m ? +m[1] * 1024 : null; };
@@ -112,6 +133,7 @@ async function getSystemInfo(extra = {}) {
     },
     cpu: { percent: cpu, load: os.loadavg().map(x => Math.round(x * 100) / 100), cores: os.cpus().length },
     memory: mem,
+    history: history.slice(),
     disks,
     database: { path: DB_PATH, size: dbFile, wal_size: dbWal, ...dbStats },
     app: {
@@ -202,4 +224,4 @@ async function checkVersion(force) {
 
 function getBuildInfo() { return buildInfo(); }
 
-module.exports = { installErrorCapture, getSystemInfo, getChangelog, checkVersion, getBuildInfo };
+module.exports = { installErrorCapture, startSampler, getSystemInfo, getChangelog, checkVersion, getBuildInfo };

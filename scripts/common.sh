@@ -265,7 +265,8 @@ install_ssl_helper() {
   install -o root -g root -m 755 "${src}/scripts/ssl/battstat-ssl-apply" /usr/local/sbin/battstat-ssl-apply
   install -o root -g root -m 644 "${src}/scripts/ssl/battstat-ssl.service" /etc/systemd/system/battstat-ssl.service
   install -o root -g root -m 644 "${src}/scripts/ssl/battstat-ssl.path"    /etc/systemd/system/battstat-ssl.path
-  mkdir -p /etc/battstat/ssl && chmod 700 /etc/battstat/ssl
+  mkdir -p /etc/battstat/ssl && chmod 755 /etc/battstat /etc/battstat/ssl
+  [ -d /etc/battstat/ssl/active ] && chmod 755 /etc/battstat/ssl/active
   mkdir -p "${DATA_DIR}/certs" && chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/certs" && chmod 750 "${DATA_DIR}/certs"
   systemctl daemon-reload
   systemctl enable --now battstat-ssl.path >/dev/null 2>&1 || warn "Could not enable battstat-ssl.path"
@@ -285,7 +286,7 @@ migrate_nginx_ssl() {
   if [ ! -f "$crt" ] || [ ! -f "$key" ]; then warn "Could not find the current nginx certificate files -- skipping SSL migration"; return 0; fi
 
   info "Moving nginx certificate to the managed location..."
-  mkdir -p /etc/battstat/ssl/active && chmod 700 /etc/battstat/ssl /etc/battstat/ssl/active
+  mkdir -p /etc/battstat/ssl/active && chmod 755 /etc/battstat /etc/battstat/ssl /etc/battstat/ssl/active
   cp "$crt" /etc/battstat/ssl/active/fullchain.pem
   cp "$key" /etc/battstat/ssl/active/privkey.pem
   chmod 644 /etc/battstat/ssl/active/fullchain.pem; chmod 600 /etc/battstat/ssl/active/privkey.pem
@@ -479,7 +480,7 @@ setup_nginx() {
   fi
 
   # Managed location used by the SSL tab (System -> SSL Certificate)
-  mkdir -p /etc/battstat/ssl/active && chmod 700 /etc/battstat/ssl /etc/battstat/ssl/active
+  mkdir -p /etc/battstat/ssl/active && chmod 755 /etc/battstat /etc/battstat/ssl /etc/battstat/ssl/active
   if [ ! -f /etc/battstat/ssl/active/fullchain.pem ]; then
     cp "${cert_dir}/${hostname}.crt" /etc/battstat/ssl/active/fullchain.pem
     cp "${cert_dir}/${hostname}.key" /etc/battstat/ssl/active/privkey.pem

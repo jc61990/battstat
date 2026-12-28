@@ -1,6 +1,6 @@
 {
   "name": "battstat",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "UPS Battery Health Monitor with SNMPv3",
   "main": "server.js",
   "scripts": {
