@@ -598,6 +598,27 @@ module.exports = {
     return [...out.values()];
   },
 
+  getSystemStats() {
+    const one = (sql) => { try { return db.prepare(sql).get(); } catch (_) { return null; } };
+    const cnt = (t, where) => (one(`SELECT COUNT(*) c FROM ${t}${where ? ' WHERE ' + where : ''}`) || {}).c ?? null;
+    const pr = (p) => { try { return db.pragma(p, { simple: true }); } catch (_) { return null; } };
+    const pageSize = pr('page_size'), pages = pr('page_count'), free = pr('freelist_count');
+    return {
+      sqlite_version: (one('SELECT sqlite_version() v') || {}).v,
+      journal_mode: pr('journal_mode'),
+      free_bytes: pageSize && free != null ? pageSize * free : null,
+      schema_version: (one('SELECT MAX(version) v FROM schema_migrations') || {}).v ?? null,
+      counts: {
+        sites: cnt('sites'), devices: cnt('devices'), poll_results: cnt('poll_results'),
+        audit_log: cnt('audit_log'), alert_history: cnt('alert_history'),
+        local_users: cnt('local_users'), ldap_users: cnt('ldap_users'),
+        active_sessions: cnt('sessions', 'expires_at > unixepoch()'),
+      },
+      oldest_poll: (one('SELECT MIN(polled_at) t FROM poll_results') || {}).t ?? null,
+      last_poll: (one('SELECT MAX(polled_at) t FROM poll_results') || {}).t ?? null,
+      devices_reachable: (one('SELECT COUNT(*) c FROM poll_results p WHERE reachable=1 AND polled_at=(SELECT MAX(polled_at) FROM poll_results WHERE device_id=p.device_id) AND polled_at > unixepoch()-900') || {}).c ?? null,
+    };
+  },
   savePingStatus(deviceId, ok, rtt) {
     db.prepare(`INSERT INTO ping_status (device_id,ok,rtt_ms,checked_at) VALUES (?,?,?,unixepoch())
       ON CONFLICT(device_id) DO UPDATE SET ok=excluded.ok, rtt_ms=excluded.rtt_ms, checked_at=unixepoch()`)

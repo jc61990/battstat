@@ -40,6 +40,7 @@ mkdir -p "$DATA_DIR"
 ensure_dependencies
 ensure_build_tools
 npm_install
+write_build_info "${SCRIPT_DIR:-}"
 fix_permissions
 install_service
 

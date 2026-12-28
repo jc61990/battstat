@@ -195,6 +195,7 @@ fix_permissions
 header "Step 5/6: Database migrations"
 if DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/migrate.js"; then
   success "Migrations complete"
+  write_build_info "$SOURCE_DIR"
   fix_permissions   # migration may have created the encryption key as root
 else
   error "Migration failed"

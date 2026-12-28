@@ -10,6 +10,7 @@ let isPolling  = false;
 
 function registerWsClient(ws)   { wsClients.add(ws); }
 function unregisterWsClient(ws) { wsClients.delete(ws); }
+function getWsClientCount() { return wsClients.size; }
 
 function broadcast(event, data) {
   const msg = JSON.stringify({ event, data });
@@ -679,4 +680,4 @@ function pollSingleDevice(deviceId) {
   });
 }
 
-module.exports = { broadcast, startPoller, stopPoller, restartPoller, pollSingleDevice, registerWsClient, unregisterWsClient };
+module.exports = { getWsClientCount, broadcast, startPoller, stopPoller, restartPoller, pollSingleDevice, registerWsClient, unregisterWsClient };

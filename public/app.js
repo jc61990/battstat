@@ -56,6 +56,157 @@ function nav(page, filter) {
   if (page === 'alerts')   loadAlertsPage();
   if (page === 'users') { if(typeof loadAdminData==='function'){loadAdminData();loadLdapConfig();} }
   if (page === 'audit') { if(typeof loadAuditLog==='function') loadAuditLog(); }
+  if (_sysTimer) { clearInterval(_sysTimer); _sysTimer = null; }
+  if (page === 'system') { loadSystem(); _sysTimer = setInterval(() => loadSystem(true), 10000); }
+}
+
+// -- System page ---------------------------------------------------------------
+let _sysTimer = null;
+const _sys = { info: null, ver: null, log: null };
+
+function fmtBytes(n) {
+  if (n === null || n === undefined) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; n = +n;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(n >= 100 ? 0 : 1)) + ' ' + u[i];
+}
+function fmtDur(s) {
+  if (s === null || s === undefined) return '—';
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m ${Math.floor(s % 60)}s`;
+}
+function sysBar(pct, label) {
+  const p = Math.max(0, Math.min(100, pct || 0));
+  const c = p >= 90 ? '#e24b4a' : p >= 70 ? '#ef9f27' : '#639922';
+  return `<div style="height:8px;background:var(--bg3);border-radius:4px;overflow:hidden;margin:6px 0 4px"><div style="height:100%;width:${p}%;background:${c}"></div></div>
+          <div style="font-size:11px;color:var(--text3)">${label}</div>`;
+}
+function sysRow(k, v) {
+  return `<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:12px"><span style="color:var(--text3)">${k}</span><span style="text-align:right;word-break:break-all">${v}</span></div>`;
+}
+function sysCard(title, inner, wide) {
+  return `<div class="settings-card" style="${wide ? 'grid-column:1/-1' : ''}"><div class="settings-card-title">${title}</div>${inner}</div>`;
+}
+// Tiny markdown subset for changelog notes: "- item", `code`, **bold**
+function mdLite(src) {
+  const inline = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  let html = '', inList = false;
+  for (const line of String(src).split('\n')) {
+    const m = /^\s*[-*] (.*)$/.exec(line);
+    if (m) { if (!inList) { html += '<ul style="margin:4px 0 4px 18px;padding:0">'; inList = true; } html += `<li style="margin:2px 0">${inline(m[1])}</li>`; }
+    else { if (inList) { html += '</ul>'; inList = false; } if (line.trim()) html += `<p style="margin:4px 0">${inline(line)}</p>`; }
+  }
+  return html + (inList ? '</ul>' : '');
+}
+
+async function loadSystem(quiet) {
+  try {
+    _sys.info = await apiFetch('/system/info');
+    if (!_sys.ver) apiFetch('/system/version').then(v => { _sys.ver = v; renderSystem(); }).catch(() => {});
+    if (!_sys.log) apiFetch('/system/changelog').then(c => { _sys.log = c; renderSystem(); }).catch(() => {});
+    renderSystem();
+  } catch (e) { if (!quiet) toast(e.message, 'error'); }
+}
+async function recheckVersion() {
+  try { _sys.ver = null; renderSystem(); _sys.ver = await apiFetch('/system/version?refresh=1'); renderSystem(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+function renderSystem() {
+  const el = document.getElementById('sys-body'), i = _sys.info;
+  if (!el || !i) return;
+  const h = i.host, m = i.memory, a = i.app, d = i.database, v = _sys.ver, log = _sys.log;
+  const cards = [];
+
+  // Version / updates
+  let verHtml;
+  if (!v) verHtml = '<div style="font-size:12px;color:var(--text3)">Checking repository…</div>';
+  else {
+    const cls = { current: 'green', update: 'yellow', 'newer-commits': 'yellow', ahead: 'gray', error: 'red', unknown: 'gray', unsupported: 'gray' }[v.status] || 'gray';
+    const lbl = { current: 'Up to date', update: 'Update available', 'newer-commits': 'Newer commits', ahead: 'Ahead of repo', error: 'Check failed', unknown: 'Unknown', unsupported: 'Unsupported' }[v.status] || v.status;
+    verHtml = `<div style="margin-bottom:8px">${pillHtml(cls, lbl)} <span style="font-size:12px;color:var(--text2)">${esc(v.message)}</span></div>`
+      + sysRow('Installed', 'v' + esc(v.current_version) + (v.current_commit ? ` <span class="mono">(${esc(v.current_commit)})</span>` : ''))
+      + (v.latest_version ? sysRow('Latest in repo', 'v' + esc(v.latest_version) + ` <span class="mono">(${esc(v.latest_commit)})</span>`) : '')
+      + (v.latest_subject ? sysRow('Latest commit', esc(v.latest_subject)) : '')
+      + (v.repo ? sysRow('Repository', esc(v.repo)) : '')
+      + sysRow('Last checked', new Date(v.checked_at * 1000).toLocaleString())
+      + ((v.status === 'update' || v.status === 'newer-commits') ? `<div style="margin-top:8px;font-size:12px;color:var(--text2)">To update, on the server run:<div class="mono" style="margin-top:4px;padding:6px 8px;background:var(--bg3);border-radius:6px">cd ~/battstat &amp;&amp; git pull &amp;&amp; sudo bash upgrade.sh</div></div>` : '');
+  }
+  verHtml += `<div style="margin-top:10px"><button class="sm" onclick="recheckVersion()">Check now</button></div>`;
+  cards.push(sysCard('Software version', verHtml));
+
+  // Host
+  cards.push(sysCard('Host', sysRow('Hostname', esc(h.hostname)) + sysRow('OS', esc(h.os)) + sysRow('Kernel', esc(h.kernel) + ' · ' + esc(h.arch))
+    + sysRow('Uptime', fmtDur(h.uptime_s)) + sysRow('CPU', `${h.cores}× ${esc(h.cpu_model)}`) + sysRow('Timezone', esc(h.timezone))
+    + sysRow('Server time', new Date(i.time * 1000).toLocaleString())));
+
+  // CPU / load
+  const l = i.cpu.load, perCore = i.cpu.cores ? l[0] / i.cpu.cores * 100 : 0;
+  cards.push(sysCard('CPU & load',
+    (i.cpu.percent !== null ? sysBar(i.cpu.percent, `CPU usage ${i.cpu.percent}%`) : '<div style="font-size:12px;color:var(--text3)">CPU usage unavailable</div>')
+    + sysRow('Load average (1 / 5 / 15 min)', l.join(' / ')) + sysBar(perCore, `1-min load per core: ${(l[0] / (i.cpu.cores || 1)).toFixed(2)} (${i.cpu.cores} cores)`)));
+
+  // Memory
+  const memPct = m.total ? m.used / m.total * 100 : 0;
+  cards.push(sysCard('Memory', sysBar(memPct, `${fmtBytes(m.used)} used of ${fmtBytes(m.total)} (${memPct.toFixed(0)}%)`)
+    + sysRow('Available', fmtBytes(m.available))
+    + (m.swap_total ? sysRow('Swap used', `${fmtBytes(m.swap_total - m.swap_free)} of ${fmtBytes(m.swap_total)}`) : sysRow('Swap', 'none'))
+    + sysRow('BattStat process', `${fmtBytes(a.rss)} RSS · ${fmtBytes(a.heap_used)} heap`)));
+
+  // Disks
+  cards.push(sysCard('Disk usage', i.disks.length ? i.disks.map(k => {
+    const pct = k.total ? k.used / k.total * 100 : 0;
+    return `<div style="margin-bottom:8px"><div style="font-size:12px">${esc(k.label)} <span class="mono" style="color:var(--text3)">${esc(k.path)}</span></div>${sysBar(pct, `${fmtBytes(k.used)} used of ${fmtBytes(k.total)} · ${fmtBytes(k.free)} free (${pct.toFixed(0)}%)`)}</div>`;
+  }).join('') : '<div style="font-size:12px;color:var(--text3)">Disk information unavailable</div>'));
+
+  // Database
+  const c = d.counts || {};
+  cards.push(sysCard('Database', sysRow('File', `<span class="mono">${esc(d.path)}</span>`) + sysRow('Size', fmtBytes(d.size) + (d.wal_size ? ` (+ ${fmtBytes(d.wal_size)} WAL)` : ''))
+    + sysRow('Reclaimable', fmtBytes(d.free_bytes)) + sysRow('SQLite', esc(d.sqlite_version || '—') + ' · ' + esc(d.journal_mode || '')) + sysRow('Schema (migration)', esc(d.schema_version ?? '—'))
+    + sysRow('Devices / sites', `${c.devices ?? '—'} / ${c.sites ?? '—'}`) + sysRow('Poll results', (c.poll_results ?? 0).toLocaleString())
+    + sysRow('Oldest poll record', d.oldest_poll ? new Date(d.oldest_poll * 1000).toLocaleString() : '—')
+    + sysRow('Audit log / alert history', `${(c.audit_log ?? 0).toLocaleString()} / ${(c.alert_history ?? 0).toLocaleString()}`)
+    + sysRow('Local / LDAP users', `${c.local_users ?? '—'} / ${c.ldap_users ?? '—'}`) + sysRow('Active sessions', c.active_sessions ?? '—')));
+
+  // Application
+  cards.push(sysCard('Application', sysRow('Version', 'v' + esc(a.version) + (a.commit ? ` <span class="mono">(${esc(a.commit)})</span>` : ''))
+    + sysRow('Last updated', a.updated_at ? new Date(a.updated_at * 1000).toLocaleString() : '—')
+    + sysRow('Node.js', esc(a.node)) + sysRow('Process', `pid ${a.pid} · ${esc(a.user)} · up ${fmtDur(a.process_uptime_s)}`)
+    + sysRow('Listening', esc(a.listen) + (a.https ? ' · HTTPS cookies' : ''))
+    + sysRow('SNMP poll interval', a.poll_interval_s ? a.poll_interval_s + ' s' : '—')
+    + sysRow('Last poll', d.last_poll ? new Date(d.last_poll * 1000).toLocaleString() : '—')
+    + sysRow('Devices answering SNMP', `${d.devices_reachable ?? '—'} of ${c.devices ?? '—'}`)
+    + sysRow('Ping interval', Number(a.ping_interval_min) > 0 ? a.ping_interval_min + ' min' : 'disabled')
+    + sysRow('Live browser connections', a.ws_clients ?? '—')
+    + sysRow('Tools on server', ['ping', 'git', 'sqlite3_cli'].map(k => `${k === 'sqlite3_cli' ? 'sqlite3' : k} ${i.deps[k] ? '✓' : '✗'}`).join(' · '))));
+
+  // Backups
+  let bk;
+  if (i.backups === null) bk = '<div style="font-size:12px;color:var(--text3)">Backup folder is not readable by the BattStat service (this is normal). On the server: <span class="mono">sudo ls -l /var/backups/battstat</span></div>';
+  else if (!i.backups.length) bk = '<div style="font-size:12px;color:var(--text3)">No backups found</div>';
+  else bk = i.backups.map(b => sysRow(`<span class="mono">${esc(b.name)}</span>`, `${fmtBytes(b.size)}${b.version ? ' · ' + esc(b.version) : ''}`)).join('');
+  cards.push(sysCard('Database backups (pre-upgrade)', bk));
+
+  // Recent errors
+  cards.push(sysCard('Recent errors since service start', i.errors.length
+    ? i.errors.map(e => `<div style="font-size:11px;padding:3px 0;border-bottom:0.5px solid var(--border)"><span class="mono" style="color:var(--text3)">${new Date(e.t * 1000).toLocaleTimeString()}</span> ${esc(e.msg)}</div>`).join('')
+    : '<div style="font-size:12px;color:var(--text3)">None 🎉</div>', false));
+
+  // Upgrade history + changelog
+  const bi = log && log.build;
+  if (bi && bi.history && bi.history.length) {
+    cards.push(sysCard('Update history', bi.history.slice(0, 10).map(x =>
+      sysRow(new Date(x.at * 1000).toLocaleString(), `${x.from_version ? 'v' + esc(x.from_version) + ' → ' : ''}v${esc(x.to_version)} <span class="mono">${esc(x.commit || '')}</span>`)).join('')));
+  }
+  if (log && log.entries && log.entries.length) {
+    cards.push(sysCard('Change log', log.entries.slice(0, 15).map((e, n) =>
+      `<details ${n === 0 ? 'open' : ''} style="margin-bottom:6px"><summary style="cursor:pointer;font-weight:600;font-size:13px">v${esc(e.version)}${n === 0 ? ' <span style="font-weight:400;color:var(--text3)">(running)</span>' : ''}</summary><div style="font-size:12px;color:var(--text2)">${mdLite(e.notes)}</div></details>`).join(''), true));
+  }
+
+  // keep open <details> in the change log across the 10 s refresh
+  const open = new Set([...el.querySelectorAll('details')].map((x, n) => x.open ? n : -1).filter(n => n >= 0));
+  el.innerHTML = cards.join('');
+  if (el.querySelectorAll('details').length && open.size) el.querySelectorAll('details').forEach((x, n) => { x.open = open.has(n); });
 }
 
 function daysUntil(dateStr) {

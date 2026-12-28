@@ -106,6 +106,23 @@ router.delete('/devices/:id', requirePerm('can_edit_devices'), (req, res) => {
   } catch (e) { err(res, e.message); }
 });
 
+// System / admin diagnostics (administrators only)
+router.get('/system/info', requirePerm('can_manage_users'), async (req, res) => {
+  try {
+    const sys = require('./system');
+    const cfg = db.getSnmpConfig();
+    ok(res, await sys.getSystemInfo({ wsClients: require('./poller').getWsClientCount(), pollInterval: cfg && cfg.poll_interval_s }));
+  } catch (e) { err(res, e.message, 500); }
+});
+router.get('/system/version', requirePerm('can_manage_users'), async (req, res) => {
+  try { ok(res, await require('./system').checkVersion(req.query.refresh === '1')); }
+  catch (e) { err(res, e.message, 500); }
+});
+router.get('/system/changelog', requirePerm('can_manage_users'), (req, res) => {
+  const sys = require('./system');
+  ok(res, { entries: sys.getChangelog(), build: sys.getBuildInfo() });
+});
+
 // ICMP ping status (never alerts). Filtered to the sites this user may see.
 router.get('/ping/latest', requireAuth, (req, res) => {
   const allowed = getAllowedSites(req.session);

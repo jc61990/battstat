@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.13.0**
+**Current version: 1.14.0**
 
 ---
 
@@ -272,6 +272,16 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.14.0
+- New **Admin -> System** page (administrators only), refreshed every 10 s:
+  - **Host**: hostname, OS, kernel, uptime, CPU model/cores, timezone.
+  - **CPU & load**: live CPU %, load average (1/5/15 min) and load per core. **Memory** and **Swap**, plus BattStat's own memory. **Disk usage** for the data volume and `/`.
+  - **Database**: file/WAL size, reclaimable space, SQLite version, schema version, row counts (devices, poll results, audit log, alert history, users, sessions), oldest poll record.
+  - **Application**: version/commit, Node.js, process, listen address, poll and ping intervals, last poll, devices answering SNMP, live browser connections, which helper tools (ping/git/sqlite3) are installed.
+  - **Software version**: compares the installed version/commit with the git remote (GitHub; cached for 1 h, "Check now" refreshes, max once per minute) and shows the update command. It never updates itself.
+  - **Update history** and a **Change log** (read from this README) so you can see what changed after an update; **Database backups** list and **Recent errors** since service start.
+- `install.sh`/`upgrade.sh` now record the installed commit, source repository and upgrade history in `data/build-info.json` (credentials in a remote URL are stripped). Run an upgrade once to populate version checks.
 
 ### 1.13.0
 - New **Ping** column (All Devices, between Status and Device): green **OK** if the last ICMP ping got a reply, red **Fail** if not, grey if unknown/stale (>1 h). Hover for age and round-trip time.

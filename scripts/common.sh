@@ -189,6 +189,19 @@ get_git_version() {
   fi
 }
 
+# Record installed version/commit/source repo for the System page
+write_build_info() {
+  local src="${1:-}" commit="" subject="" remote="" branch=""
+  if [ -n "$src" ] && is_git_repo "$src"; then
+    commit=$(git -C "$src" rev-parse HEAD 2>/dev/null || true)
+    subject=$(git -C "$src" log -1 --format=%s 2>/dev/null || true)
+    remote=$(git -C "$src" remote get-url origin 2>/dev/null || true)
+    branch=$(git -C "$src" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  fi
+  node "${APP_DIR}/scripts/write-build-info.js" "$APP_DIR" "$DATA_DIR" "$commit" "$subject" "$remote" "$branch" \
+    || warn "Could not record build info (System page version check will be limited)"
+}
+
 get_git_remote() {
   git -C "$APP_DIR" remote get-url origin 2>/dev/null || echo ""
 }

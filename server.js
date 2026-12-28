@@ -10,6 +10,7 @@ const routes     = require('./routes');
 const authRoutes = require('./auth/routes');
 const { getTokenFromRequest } = require('./auth/middleware');
 const db         = require('./db');
+require('./system').installErrorCapture();
 const { startPoller, registerWsClient, unregisterWsClient } = require('./poller');
 const { execFileSync } = require('child_process');
 

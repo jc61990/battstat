@@ -263,6 +263,10 @@ tr.clickable:hover td{background:var(--bg3)}
         <svg width="15" height="15" viewBox="0 0 15 15" fill="none"><rect x="2" y="2" width="11" height="11" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M5 5h5M5 7.5h5M5 10h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
         Audit Log
       </div>
+      <div class="nav-item" data-page="system" data-perm="can_manage_users" onclick="nav('system')">
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none"><rect x="1.5" y="2.5" width="12" height="7" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M5 12.5h5M7.5 9.5v3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        System
+      </div>
     </nav>
     <div class="sidebar-footer">
       <div style="margin-bottom:8px;display:flex;align-items:center;justify-content:space-between">
@@ -690,6 +694,15 @@ tr.clickable:hover td{background:var(--bg3)}
     </div>
 
     <!-- AUDIT LOG PAGE -->
+    <div class="page" id="page-system">
+      <div class="page-header">
+        <div><div class="page-title">System</div><div class="page-sub" id="sys-sub">Server health, database, version and change history</div></div>
+        <button onclick="loadSystem()">↻ Refresh</button>
+      </div>
+      <div id="sys-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
+        <div class="settings-card"><div class="settings-card-title">Loading…</div></div>
+      </div>
+    </div>
     <div class="page" id="page-audit">
       <div class="page-header">
         <div><div class="page-title">Audit Log</div><div class="page-sub">Authentication events, configuration changes, and admin actions</div></div>
