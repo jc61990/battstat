@@ -542,7 +542,7 @@ async function pollDevice(device, cfg) {
 
       // Timeouts -- device unreachable, stop immediately
       if (isTimeout) {
-        return { reachable: false, raw_error: result.error };
+        return { reachable: false, raw_error: await classifyNoReply(device, result.error) };
       }
 
       // Auth error -- try next combo if we have one
@@ -561,6 +561,34 @@ async function pollDevice(device, cfg) {
   }
 
   return { reachable: false, raw_error: 'All SNMP versions and auth combos failed' };
+}
+
+// When SNMP gets no reply, find out whether the whole device is down or only SNMP is
+// not answering (disabled, wrong access list, firewalled). A TCP connect that succeeds,
+// or is actively refused (RST), proves the host is alive.
+const SNMP_OFF_PREFIX = 'SNMP not responding (device is up';
+function probeHostAlive(ip, ports = [443, 80, 22, 23], timeoutMs = 2000) {
+  const net = require('net');
+  const tryPort = (port) => new Promise((resolve) => {
+    const s = new net.Socket();
+    let done = false;
+    const fin = (v) => { if (!done) { done = true; s.destroy(); resolve(v); } };
+    s.setTimeout(timeoutMs);
+    s.once('connect', () => fin(port));
+    s.once('timeout', () => fin(null));
+    s.once('error', (e) => fin(e.code === 'ECONNREFUSED' ? port : null));
+    s.connect(port, ip);
+  });
+  return Promise.all(ports.map(tryPort)).then(r => r.find(p => p !== null) ?? null);
+}
+
+async function classifyNoReply(device, snmpError) {
+  try {
+    const port = await probeHostAlive(device.ip);
+    if (port !== null)
+      return `${SNMP_OFF_PREFIX}, answers on tcp/${port}) -- SNMP may be disabled, blocked by the card's access list, or firewalled. [${snmpError}]`;
+  } catch (_) {}
+  return `Device not responding (no SNMP or TCP reply) -- device may be down or unreachable. [${snmpError}]`;
 }
 
 // ── Poll cycle ────────────────────────────────────────────────────────────────

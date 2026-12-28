@@ -95,7 +95,7 @@ function battStatus(poll, device) {
 function getAlerts(poll, device) {
   const alerts = [];
   if (!poll || !poll.reachable) {
-    alerts.push({ level: 'red', msg: 'Device unreachable' });
+    alerts.push({ level: 'red', msg: snmpOff(poll) ? 'SNMP not responding (device is up)' : 'Device unreachable' });
     return alerts;
   }
   if (poll.batt_capacity !== null && poll.batt_capacity <= 20)
@@ -204,7 +204,10 @@ function pillHtml(cls, text) {
   return `<span class="pill pill-${cls}">${text}</span>`;
 }
 
-function statusPill(status) {
+function snmpOff(p) { return !!(p && p.raw_error && p.raw_error.startsWith('SNMP not responding (device is up')); }
+
+function statusPill(status, poll) {
+  if (status === 'unreachable' && snmpOff(poll)) return pillHtml('yellow', 'No SNMP');
   const map = { green: ['green', 'Good'], yellow: ['yellow', 'Warn'], red: ['red', 'Crit'], unreachable: ['gray', 'Offline'] };
   const [cls, lbl] = map[status] || ['gray', status];
   return pillHtml(cls, lbl);
@@ -384,7 +387,7 @@ function loadAlertsPage() {
 }
 
 function getAlertReasons(p, d, s) {
-  if (s === 'unreachable') return ['Not responding to SNMP'];
+  if (s === 'unreachable') return [snmpOff(p) ? 'Device is up but SNMP is not responding (disabled or blocked?)' : 'Device not responding'];
   const reasons = [];
   if (!p) return reasons;
   if (p.batt_capacity !== null && p.batt_capacity < 40)
@@ -698,7 +701,7 @@ function renderDeviceTable() {
     const runtime = p?.batt_run_time !== null && p?.batt_run_time !== undefined ? `${p.batt_run_time}m` : '—';
     const load = p?.output_load !== null && p?.output_load !== undefined ? `${p.output_load}%` : '—';
     return `<tr class="clickable" onclick="openDrawer(${d.id})">
-      <td>${statusPill(s)}</td>
+      <td>${statusPill(s, p)}</td>
       <td style="font-weight:500;max-width:120px">${esc(d.name)}</td>
       <td style="max-width:110px">${esc(site?.name || '')}</td>
       <td>${esc(d.floor)}</td>

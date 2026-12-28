@@ -129,7 +129,10 @@ function buildStatusEmail(device, site, poll, status, isReminder) {
   const reasons = [];
 
   if (status === 'unreachable') {
-    reasons.push(['📡', 'Not responding to SNMP polls']);
+    if (poll && poll.raw_error && poll.raw_error.startsWith('SNMP not responding (device is up'))
+      reasons.push(['📡', 'The device is up but SNMP is not responding. SNMP may be disabled, blocked by the card access list, or firewalled.']);
+    else
+      reasons.push(['📡', 'Not responding to SNMP polls or network checks. The device may be down or unreachable.']);
   } else if (poll) {
     const { batt_capacity: cap, batt_temperature: temp, batt_run_time: rt, batt_replace_date: rd, batt_status: st } = poll;
     if (cap  !== null && cap  < 40)  reasons.push(['🔋', `Battery charge low: ${cap}%`]);
