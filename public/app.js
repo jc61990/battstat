@@ -1238,8 +1238,6 @@ async function loadAlertConfig() {
     document.getElementById('alert-high-load-threshold').value= cfg.high_load_threshold || 80;
     document.getElementById('alert-high-temp').checked        = cfg.alert_high_temp !== 0;
     document.getElementById('alert-high-temp-threshold').value= cfg.high_temp_threshold || 35;
-    document.getElementById('alert-stale').checked            = cfg.alert_stale !== 0;
-    document.getElementById('alert-stale-hours').value        = cfg.stale_hours || 2;
     document.getElementById('alert-reminder-hours').value     = cfg.reminder_hours || 24;
     showReminderCfg(cfg);
   } catch (e) { toast('Failed to load alert config', 'error'); }
@@ -1268,8 +1266,6 @@ async function saveAlertConfig() {
     high_load_threshold:  parseInt(document.getElementById('alert-high-load-threshold').value) || 80,
     alert_high_temp:      document.getElementById('alert-high-temp').checked,
     high_temp_threshold:  parseInt(document.getElementById('alert-high-temp-threshold').value) || 35,
-    alert_stale:          document.getElementById('alert-stale').checked,
-    stale_hours:          parseInt(document.getElementById('alert-stale-hours').value) || 2,
     reminder_hours:       parseInt(document.getElementById('alert-reminder-hours').value) || 24,
     reminder_mode:        remMode(),
     reminder_days:        [...document.querySelectorAll('#rem-days input:checked')].map(x => +x.value),

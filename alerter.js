@@ -469,30 +469,6 @@ async function checkAll(pollResults) {
       }
     }
 
-    // ── Stale / not polling ────────────────────────────────────────────────
-    if (cfg.alert_stale && poll.polled_at) {
-      const staleThreshold = (parseInt(cfg.stale_hours) || 2) * 3600;
-      const staleAlertedAt = state?.stale_alerted_at || 0;
-      const lastPoll = poll.polled_at;
-      if ((now - lastPoll) > staleThreshold && due(staleAlertedAt)) {
-        const hoursAgo = Math.round((now - lastPoll) / 3600);
-        const mark = () => db.updateAlertStateField(device.id, 'stale_alerted_at', now);
-        if (staleAlertedAt) remind(device, site, 'yellow', 'Warning', [`Last successful poll ${hoursAgo} hours ago`], mark);
-        else {
-        const email = buildSimpleEmail(device, site, poll, '🕐', '#6b7280', 'Device Not Polling',
-          [['🕐', `Last successful poll: ${hoursAgo} hour${hoursAgo !== 1 ? 's' : ''} ago`],
-           ['🌐', `IP: ${device.ip}`],
-           ['📡', 'Device may be unreachable or SNMP may be misconfigured']],
-          null);
-        await fire(cfg, email, 'stale', device.name, device.id);
-        mark();
-        }
-        state = db.getAlertState(device.id);
-      } else if ((now - lastPoll) < staleThreshold) {
-        db.clearAlertStateField(device.id, 'stale_alerted_at');
-      }
-    }
-
     // ── Status alert (critical / warning / offline) ────────────────────────
     const needsAlert = (status === 'red' && cfg.alert_critical) ||
                        (status === 'yellow' && cfg.alert_warning) ||

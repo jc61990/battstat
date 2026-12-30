@@ -544,13 +544,6 @@ tr.clickable:hover td{background:var(--bg3)}
                   <span style="font-size:12px;color:var(--text2)">°C threshold</span>
                 </div>
 
-                <div style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-top:4px">Operational</div>
-                <label style="display:flex;align-items:center;gap:7px;font-weight:400;cursor:pointer"><input type="checkbox" id="alert-stale"> 🕐 Device not polling</label>
-                <div style="display:flex;align-items:center;gap:6px;padding-left:22px">
-                  <input type="number" id="alert-stale-hours" value="2" min="1" max="48" style="width:60px">
-                  <span style="font-size:12px;color:var(--text2)">hours without poll</span>
-                </div>
-
                 <div style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-top:4px">Reminders</div>
                 <div style="font-size:12px;color:var(--text2)">New problems are always emailed right away. This sets when repeats go out for problems that are still open. Repeats are combined into one summary email per person, grouped by site.</div>
                 <label style="display:flex;align-items:center;gap:7px;font-weight:400;cursor:pointer"><input type="radio" name="rem-mode" style="width:auto;flex:none;margin:0" value="interval" onchange="remModeUi()"> Every few hours</label>
