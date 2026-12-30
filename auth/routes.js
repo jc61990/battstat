@@ -318,6 +318,16 @@ router.post('/session-policy', requirePerm('can_manage_users'), (req, res) => {
   ok(res, { keep_signed_in_h: h });
 });
 
+// Look of the login page, logo and dashboard, the same for everyone
+router.get('/appearance', requirePerm('can_manage_users'), (req, res) => ok(res, require('../appearance').get()));
+router.post('/appearance', requirePerm('can_manage_users'), (req, res) => {
+  try {
+    const a = require('../appearance').save(req.body);
+    db.auditLog(req.session.username, req.ip, 'UPDATE_APPEARANCE', 'appearance', `Login ${a.login}, logo ${a.logo}, animations: ${a.effects.join(', ') || 'none'}`, true);
+    ok(res, a);
+  } catch (e) { err(res, e.message); }
+});
+
 router.get('/sessions', requirePerm('can_manage_users'), (req, res) => ok(res, db.getActiveSessions()));
 
 router.delete('/sessions/:id', requirePerm('can_manage_users'), (req, res) => {

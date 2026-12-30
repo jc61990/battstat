@@ -57,15 +57,18 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
 </style>
+<link rel="stylesheet" href="/looks.css">
+<link rel="stylesheet" href="/login-fx.css">
+<script>try { const t = localStorage.getItem('battstat-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (_) {}</script>
 </head>
 <body>
-<div class="card">
+<form class="card" id="login-form" method="post" action="/login">
   <div class="logo">
-    <div class="logo-icon">
+    <div class="logo-icon" id="login-logo" style="color:var(--blue)">
       <svg width="18" height="18" viewBox="0 0 22 22" fill="none">
-        <rect x="3" y="7" width="14" height="9" rx="2" stroke="#185fa5" stroke-width="1.5"/>
-        <rect x="17" y="10" width="2" height="3" rx="1" fill="#185fa5"/>
-        <path d="M10 10L9 12H11L10 14" stroke="#185fa5" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="3" y="7" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/>
+        <rect x="17" y="10" width="2" height="3" rx="1" fill="currentColor"/>
+        <path d="M10 10L9 12H11L10 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     </div>
     <div>
@@ -91,60 +94,92 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <input type="checkbox" id="persistent"> Keep me signed in
   </label>
 
-  <button id="login-btn" onclick="doLogin()">Sign in</button>
-</div>
+  <button type="submit" id="login-btn">Sign in</button>
+</form>
+
+<script src="/looks.js"></script>
+<script src="/login-fx.js"></script>
 
 <script>
-document.getElementById('password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-document.getElementById('username').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('password').focus(); });
+const $ = id => document.getElementById(id);
+const preview = document.body.dataset.preview === '1';
+const logo = document.body.dataset.logo;
+// The looks are decoration: signing in must work without them
+const fx = s => { try { return LoginFx.state(s); } catch (_) { return 0; } };
 
-async function doLogin() {
-  const username   = document.getElementById('username').value.trim();
-  const password   = document.getElementById('password').value;
-  const persistent = document.getElementById('persistent').checked;
-  const btn        = document.getElementById('login-btn');
-  const errorEl    = document.getElementById('error-msg');
+if (logo && logo !== 'classic') { try { Looks.put($('login-logo'), logo, 26); } catch (_) {} }
+$('username').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('password').value) { e.preventDefault(); $('password').focus(); } });
+$('login-form').addEventListener('submit', e => { e.preventDefault(); doLogin(); });
 
-  errorEl.classList.remove('show');
+let busy = false;
+async function doLogin(sample) {
+  if (busy) return;
+  const username   = $('username').value.trim();
+  const password   = $('password').value;
+  const persistent = $('persistent').checked;
+  const btn        = $('login-btn');
+
+  $('error-msg').classList.remove('show');
   if (!username || !password) { showError('Please enter your username and password'); return; }
 
-  btn.disabled  = true;
+  busy = btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span>Signing in…';
+  fx('busy');
 
+  let error = '';
   try {
-    const res  = await fetch('/api/auth/login', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ username, password, persistent }),
-    });
-    const json = await res.json();
-    if (json.ok) {
-      window.location.href = '/';
+    if (preview) {   // nothing is sent
+      await new Promise(r => setTimeout(r, 900));
+      if (sample === 'fail') error = 'Invalid username or password';
     } else {
-      showError(json.error || 'Sign in failed');
+      const res  = await fetch('/api/auth/login', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ username, password, persistent }),
+      });
+      const json = await res.json();
+      if (!json.ok) error = json.error || 'Sign in failed';
     }
   } catch (e) {
-    showError('Network error — please try again');
-  } finally {
-    btn.disabled  = false;
-    btn.innerHTML = 'Sign in';
+    error = 'Network error — please try again';
   }
+  if (!error) {
+    const wait = fx('ok');
+    if (!preview) { setTimeout(() => { window.location.href = '/'; }, wait); return; }
+    await new Promise(r => setTimeout(r, wait + 1800));
+    $('username').value = $('password').value = '';
+    fx('idle');
+  }
+  busy = btn.disabled = false;
+  btn.innerHTML = 'Sign in';
+  if (error) { showError(error); fx('fail'); }
 }
 
 function showError(msg) {
-  const el = document.getElementById('error-msg');
+  const el = $('error-msg');
   el.textContent = msg;
   el.classList.add('show');
-  document.getElementById('password').value = '';
-  document.getElementById('password').focus();
+  $('password').value = '';
+  $('password').focus();
 }
 
-window.addEventListener('load', () => {
-  document.getElementById('username').focus();
-  // Apply saved theme preference
-  var saved = localStorage.getItem('battstat-theme');
-  if (saved) document.documentElement.setAttribute('data-theme', saved);
-});
+if (preview) {
+  const bar = document.createElement('div');
+  bar.id = 'fx-bar';
+  bar.innerHTML = 'Preview, nothing is sent <button type="button">Type</button><button type="button">Wrong password</button><button type="button">Sign in</button>';
+  document.body.append(bar);
+  const fill = async () => {
+    for (const [id, text] of [['username', 'demo-admin'], ['password', 'demo-pass']]) {
+      $(id).value = '';
+      for (const c of text) { $(id).value += c; $(id).dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 45)); }
+    }
+  };
+  const [type, bad, good] = bar.querySelectorAll('button');
+  let filling = false;
+  const go = what => async () => { if (busy || filling) return; filling = true; await fill(); filling = false; if (what) doLogin(what); };
+  type.onclick = go(''); bad.onclick = go('fail'); good.onclick = go('ok');
+}
+$('username').focus();
 </script>
 </body>
 </html>

@@ -122,6 +122,45 @@ router.delete('/devices/:id', requirePerm('can_edit_devices'), (req, res) => {
   } catch (e) { err(res, e.message); }
 });
 
+// Acknowledge problems / maintenance mode
+router.get('/silences', requireAuth, (req, res) => {
+  const all = require('./silence').active(), allowed = getAllowedSites(req.session), out = {};
+  for (const [id, s] of Object.entries(all)) { const d = db.getDevice(id); if (d && (!allowed || allowed.includes(d.site_id))) out[id] = s; }
+  ok(res, out);
+});
+const silenceNote = (v) => String(v ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 200);
+router.post('/devices/:id/ack', requirePerm('can_edit_devices'), (req, res) => {
+  const d = visibleDevice(req, req.params.id), days = Number(req.body?.days), S = require('./silence');
+  if (!d) return err(res, 'Device not found', 404);
+  if (!Number.isInteger(days) || days < 1 || days > 365) return err(res, 'Enter a whole number of days from 1 to 365');
+  const note = silenceNote(req.body.note);
+  try { S.acknowledge(d, { days, note, user: req.session.username }); } catch (e) { return err(res, e.message); }
+  db.auditLog(req.session.username, req.ip, 'ACKNOWLEDGE_ALERT', d.name, `${d.name}, ${days} day(s)${note ? ': ' + note : ''}`, true);
+  S.publish([d.id]);
+  ok(res, S.item(d.id));
+});
+router.post('/devices/:id/maintenance', requirePerm('can_edit_devices'), (req, res) => {
+  const d = visibleDevice(req, req.params.id), hours = Number(req.body?.hours), S = require('./silence');
+  if (!d) return err(res, 'Device not found', 404);
+  if (!Number.isFinite(hours) || hours < 0.25 || hours > S.MAX_HOURS) return err(res, 'Maintenance must last between 15 minutes and 365 days');
+  const note = silenceNote(req.body.note), list = req.body.whole_site === true ? db.getDevices(d.site_id) : [d];
+  for (const x of list) S.startMaintenance(x, { hours, note, user: req.session.username });
+  const until = new Date(Date.now() + hours * 3600000).toLocaleString();
+  db.auditLog(req.session.username, req.ip, 'MAINTENANCE_START', d.name, `${list.length > 1 ? `${list[0].site_name}, all ${list.length} devices` : d.name}, until ${until}${note ? ': ' + note : ''}`, true);
+  S.publish(list.map(x => x.id));
+  ok(res, { devices: list.length });
+});
+for (const [route, kind, action] of [['ack', 'ack', 'ACKNOWLEDGE_REMOVED'], ['maintenance', 'maint', 'MAINTENANCE_END']]) {
+  router.delete('/devices/:id/' + route, requirePerm('can_edit_devices'), (req, res) => {
+    const d = visibleDevice(req, req.params.id), S = require('./silence');
+    if (!d) return err(res, 'Device not found', 404);
+    const list = (kind === 'maint' && req.query.whole_site === '1' ? db.getDevices(d.site_id) : [d]).filter(x => S.end(x, kind, req.session.username));
+    if (list.length) db.auditLog(req.session.username, req.ip, action, d.name, list.length > 1 ? `${list[0].site_name}, ${list.length} devices` : d.name, true);
+    S.publish(list.map(x => x.id));
+    ok(res, { devices: list.length });
+  });
+}
+
 // System / admin diagnostics (administrators only)
 router.get('/system/info', requirePerm('can_manage_users'), async (req, res) => {
   try {

@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.24.3**
+**Current version: 1.25.0**
 
 ---
 
@@ -30,6 +30,10 @@ Everything below is made-up demo data.
 | ![System overview](docs/screenshots/system.png) | ![Database tools](docs/screenshots/system-database.png) |
 | **SSL certificate** | **Sign in** |
 | ![SSL certificate](docs/screenshots/system-ssl.png) | ![Sign in](docs/screenshots/login.png) |
+| **Acknowledged and maintenance** | **Appearance** |
+| ![Acknowledged and maintenance](docs/screenshots/maintenance.png) | ![Appearance](docs/screenshots/appearance.png) |
+| **Skyline login screen** | **Front panel login screen** |
+| ![Skyline login screen](docs/screenshots/login-skyline.png) | ![Front panel login screen](docs/screenshots/login-panel.png) |
 | **Overview, light theme** | **Active sessions** |
 | ![Overview, light theme](docs/screenshots/overview-light.png) | ![Active sessions](docs/screenshots/sessions.png) |
 
@@ -48,6 +52,9 @@ Everything below is made-up demo data.
 - **LDAP/AD auth** — no domain join required; maps AD groups to roles
 - **Excel export** — export current filtered/sorted device view to .xlsx with all poll data
 - **In-browser notifications** — real-time toast alerts and bell icon with dropdown on status changes via WebSocket, no OS permissions required
+- **Acknowledge alerts** — stop emails about a known problem for a number of days, and still be alerted if something new or worse happens
+- **Maintenance mode** — silence a device or a whole site for a set time while you work on it
+- **Appearance** — four login screens, six logos and optional dashboard animations, chosen by an administrator
 - **Email alerting** — SMTP alerts on critical/warning/offline/power-event status changes, with configurable reminder interval
 - **Battery part number auto-fill** — looks up replacement part from SNMP model string
 - **Battery install date auto-fill** — reads last-replaced date from Tripp Lite NMC5 via SNMP
@@ -324,6 +331,28 @@ Backs up the database (keeps 5 most recent), stops the service, syncs files, run
 
 ---
 
+## Acknowledge and maintenance
+
+Both are on the device panel (click any device), and **Acknowledge** is also on the Alerts page. They need the *edit devices* permission.
+
+| | Acknowledge | Maintenance |
+|---|---|---|
+| Use it when | you know about a problem and a fix is on the way | you are about to unplug, move or test a UPS |
+| Silences | only the problems the device has right now | every alert from the device, or its whole site |
+| Lasts | 1 to 365 days | 15 minutes to 365 days |
+| Still alerts if | something new goes wrong, a warning becomes critical, or the power fails | nothing, until it ends |
+| Ends early when | the problem has been gone for an hour | you press **End now** |
+
+If a problem is still there when either one ends, it alerts again as new. Both are recorded in the audit log and the device's alert history.
+
+---
+
+## Appearance
+
+**Admin → Appearance** (administrators only) sets the login screen, logo and dashboard animations for everyone. Everything starts on the classic look with animations off. "Try it" previews a login screen without sending anything. Computers set to reduce motion show still versions. No outside libraries are used.
+
+---
+
 ## Publishing a release
 
 On GitHub: **Actions → Release → Run workflow**. It reads the version from `package.json`, builds `battstat-<version>.zip`, and publishes it with the changelog entries since the last release. It stops if that version is already released or the README doesn't match. No passwords or keys are stored: it uses GitHub's temporary token, limited to this repository's contents.
@@ -344,6 +373,15 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.25.0
+- **Acknowledge alerts** for a number of days. It covers the problems the device has at that moment, so new or worse ones, and every power failure, still alert.
+- **Maintenance mode** for one device or a whole site, with an end time and an optional note. Work done during maintenance, such as unplugging or self-tests, is not reported afterwards.
+- Acknowledged and maintenance devices have their own color on the fleet battery, filters on All Devices, and sections on the Alerts page. They are left out of the warning and critical counts.
+- **Appearance page** (Admin): three new login screens (Charge up, Skyline, Front panel), five animated logos and five dashboard animations, each optional. Nothing changes until an administrator picks something.
+- Clicking a cell in the fleet battery on the Overview page opens that device's site behind the device panel.
+- The login page only shows whether the password box is filled in, never how long the password is. The sign-in box is now a real form, which password managers handle better.
+- Migration 30.
 
 ### 1.24.3
 - One-click releases: a GitHub Actions workflow builds the zip and release notes and publishes them. It only runs when started by hand, only on `main`.

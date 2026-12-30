@@ -684,6 +684,7 @@ async function runPollCycle() {
     }));
     broadcast('poll_complete', results);
     pruneOldPolls(30);
+    try { require('./silence').afterPoll(results); } catch (e) { console.error('[silence]', e.message); }
     runAlertCheck(results).catch(e => console.error('[alerter]', e.message));
   } catch (err) {
     console.error('[poller] Cycle error:', err.message);

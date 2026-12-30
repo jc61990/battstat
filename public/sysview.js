@@ -11,7 +11,7 @@ function sxShowTip(html, x, y) {
 }
 const sxHideTip = () => { sxTip.style.display = 'none'; document.querySelectorAll('.sx-plot .cur').forEach(c => { c.style.display = 'none'; }); };
 const sxTone = (p) => p >= 90 ? 'var(--crit)' : p >= 70 ? 'var(--warn)' : 'var(--ok)';
-const SX_KINDS = [['green', 'Good', 'var(--ok)'], ['yellow', 'Warning', 'var(--warn)'], ['red', 'Critical', 'var(--crit)'], ['nosnmp', 'SNMP not responding'], ['off', 'Offline']];
+const SX_KINDS = [['green', 'Good', 'var(--ok)'], ['yellow', 'Warning', 'var(--warn)'], ['red', 'Critical', 'var(--crit)'], ['nosnmp', 'SNMP not responding'], ['off', 'Offline'], ['acked', 'Acknowledged', 'var(--ack)'], ['maint', 'Maintenance']];
 
 function sxKind(d) {
   const p = state.polls[d.id], s = battStatus(p, d);
@@ -24,10 +24,10 @@ function sxHero() {
   const order = SX_KINDS.map(k => k[0]);
   const list = state.devices.map(d => ({ d, k: sxKind(d) })).sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
   const n = (k) => list.filter(x => x.k === k).length;
-  const silent = n('off') + n('nosnmp'), total = list.length;
+  const silent = state.devices.filter(d => !state.polls[d.id]?.reachable).length, total = list.length;
   return `<div class="sx-hero">
     <h2>${silent ? `${total - silent} of ${total} UPS devices are reporting in` : `All ${total} UPS devices are reporting in`}</h2>
-    <p>Each cell is one device. Click a cell to open it.</p>
+    <p>Each cell is one device. Click a cell to open it and its site.</p>
     <div class="sx-batt sx-live"><div class="sx-case" style="--rows:${total <= 12 ? 1 : total <= 24 ? 2 : total <= 45 ? 3 : 5};--mrows:${Math.min(8, Math.ceil(total / 12))}" role="group" aria-label="Devices by battery status">${list.map(x =>
       `<button tabindex="-1" ${sxCell(x.k)} data-dev="${+x.d.id}" aria-label="${esc(x.d.name)}"></button>`).join('')}</div><div class="sx-nub"></div></div>
     <div class="sx-key">${SX_KINDS.filter(k => n(k[0])).map(k => `<span><i ${sxCell(k[0])}></i><b>${n(k[0])}</b> ${k[1]}</span>`).join('')}</div></div>`;
@@ -121,14 +121,18 @@ if (state.devices.length) renderFleetBattery();
 
 for (const id of ['sys-body', 'ov-battery']) {
   const el = document.getElementById(id);
-  el.addEventListener('click', (e) => { const b = e.target.closest('[data-dev]'); if (b) { sxHideTip(); openDrawer(+b.dataset.dev); } });
+  el.addEventListener('click', (e) => { const b = e.target.closest('[data-dev]'); if (!b) return;
+    const d = state.devices.find(x => x.id === +b.dataset.dev);
+    sxHideTip();
+    if (id === 'ov-battery' && d && d.site_id) navToSite(d.site_id);   // the site's device list opens behind the details
+    openDrawer(+b.dataset.dev); });
   el.addEventListener('mousemove', (e) => {
     const cell = e.target.closest('[data-dev]'), plot = e.target.closest('.sx-plot[data-key]');
     if (cell) {
       const d = state.devices.find(x => x.id === +cell.dataset.dev);
       if (!d) return;
       const site = state.sites.find(s => s.id === d.site_id), msg = getAlerts(state.polls[d.id], d).map(x => esc(x.msg)).join('<br>');
-      sxShowTip(`<b>${esc(d.name)}</b>${site ? esc(site.name) + '<br>' : ''}${msg || 'Battery good'}`, e.clientX, e.clientY);
+      sxShowTip(`<b>${esc(d.name)}</b>${site ? esc(site.name) + '<br>' : ''}${{ maint: 'In maintenance<br>', acked: 'Acknowledged<br>' }[battStatus(state.polls[d.id], d)] || ''}${msg || 'Battery good'}`, e.clientX, e.clientY);
     } else if (plot) {
       const k = plot.dataset.key, pts = (_sys.info.history || []).filter(p => p[k] !== null && p[k] !== undefined), r = plot.getBoundingClientRect();
       if (pts.length < 2) return;

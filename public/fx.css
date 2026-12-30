@@ -1,0 +1,26 @@
+/* Dashboard animations and the Appearance page */
+#app-logo{flex:none;min-width:22px}#app-logo.on{color:var(--blue)}
+.fx-up .sx-cell,.site-bar-row.fx-grow,.fx-scan .sx-case::after,.fx-party .sx-cell{animation-delay:calc(var(--i,0)*1ms - var(--e,0ms))}
+.fx-up .sx-case .sx-cell{animation-name:fx-pop;animation-duration:.45s;animation-fill-mode:backwards;animation-timing-function:cubic-bezier(.3,1.5,.5,1)}@keyframes fx-pop{from{transform:scale(.2);opacity:0}}
+.site-bar-row.fx-grow{transform-origin:left;animation-name:fx-grow;animation-duration:.8s;animation-fill-mode:backwards;animation-timing-function:cubic-bezier(.2,.8,.2,1)}@keyframes fx-grow{from{transform:scaleX(0)}}
+.sx-case{position:relative}
+.fx-scan .sx-case{overflow:hidden}.fx-scan .sx-case::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 40%,rgba(255,255,255,.5) 50%,transparent 60%);transform:translateX(-100%);animation-name:fx-scan;animation-duration:1.3s;animation-timing-function:ease-in-out}@keyframes fx-scan{to{transform:translateX(100%)}}
+.fx-party .sx-case .sx-cell{animation-name:fx-party;animation-duration:.7s}@keyframes fx-party{40%{transform:scale(1.18);filter:brightness(1.6)}}
+.sx-hero .sx-cell.fx-drain{position:relative;overflow:hidden;background:var(--bg3);box-shadow:inset 0 0 0 2px var(--warn,#ef9f27);animation:none}
+.sx-hero .sx-cell.fx-drain::before{content:"";position:absolute;inset:0;background:var(--warn,#ef9f27);transform-origin:left;animation:fx-drain 4s linear infinite;animation-delay:var(--t,0s)}@keyframes fx-drain{from{transform:scaleX(1)}to{transform:scaleX(.12)}}
+.sx-hero .sx-cell.fx-back{animation:fx-back 1.2s;animation-delay:calc(0ms - var(--b,0ms))}@keyframes fx-back{0%{transform:scale(.6)}40%{transform:scale(1.2);filter:brightness(1.6)}}
+.alert-row.fx-onbatt .alert-dot{position:relative}.alert-row.fx-onbatt .alert-dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:fx-ping 1.8s ease-out infinite;animation-delay:var(--t,0s)}@keyframes fx-ping{to{transform:scale(3);opacity:0}}
+.stat-card.fx-hit{animation:fx-hit .6s}@keyframes fx-hit{35%{transform:scale(1.03)}}
+
+#ap-body h2{font-size:17px;font-weight:600;margin:0 0 4px}#ap-body section{margin-bottom:34px}#ap-body section>p{color:var(--text2);font-size:13px;margin-bottom:14px;max-width:75ch}
+.ap-grid{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}.ap-grid.logos{grid-template-columns:repeat(6,minmax(0,1fr))}
+.ap-opt{display:block;margin:0;cursor:pointer;color:var(--text);font-size:13px;font-weight:400}
+.ap-pic{display:grid;place-items:center;border-radius:var(--radius);overflow:hidden;background:var(--bg2);border:2px solid var(--border);margin-bottom:8px;color:var(--blue)}
+.ap-pic img{display:block;width:100%;height:auto}.logos .ap-pic{height:110px}
+.ap-opt:hover .ap-pic{border-color:var(--border2)}.ap-opt input{width:auto;margin-right:6px;vertical-align:-1px}.ap-opt:has(input:checked) .ap-pic{border-color:var(--blue)}.ap-opt:has(input:focus-visible) .ap-pic{outline:2px solid var(--blue);outline-offset:2px}
+.ap-opt b{font-weight:600}.ap-opt small{display:block;font-size:12px;color:var(--text2);margin-top:2px}
+.ap-fx{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:20px 40px;align-items:center}
+.ap-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border)}.ap-row label{flex:1;margin:0;font-size:13px;font-weight:400;color:var(--text);cursor:pointer;display:flex;gap:10px;align-items:flex-start}.ap-row input{margin-top:3px}.ap-row small{display:block;font-size:12px;color:var(--text2)}
+#ap-sample{--warn:#ef9f27;--text3:var(--text2);padding:0}#ap-sample .sx-case{height:110px}#ap-note{min-height:34px;margin-top:10px;font-size:13px;color:var(--text2)}
+@media(max-width:1150px){.ap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ap-grid.logos{grid-template-columns:repeat(3,minmax(0,1fr))}.ap-fx{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){[class*=fx-],[class*=fx-] *,[class*=fx-]::before,[class*=fx-]::after,.fx-scan .sx-case::after{animation:none!important}.fx-scan .sx-case::after{display:none}}

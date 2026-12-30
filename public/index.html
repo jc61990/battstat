@@ -213,17 +213,19 @@ tr.clickable:hover td{background:var(--bg3)}
 .notif-bell-btn:hover{background:var(--bg3)}
 </style>
 <link rel="stylesheet" href="system.css">
+<link rel="stylesheet" href="looks.css">
+<link rel="stylesheet" href="fx.css">
 </head>
 <body>
 
 <div class="layout">
   <aside class="sidebar">
     <div class="sidebar-logo">
-      <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
+      <div id="app-logo"><svg width="22" height="22" viewBox="0 0 22 22" fill="none">
         <rect x="3" y="7" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/>
         <rect x="17" y="10" width="2" height="3" rx="1" fill="currentColor"/>
         <path d="M10 10L9 12H11L10 14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
+      </svg></div>
       <div>
         <div class="sidebar-logo-text">BattStat</div>
         <div class="sidebar-logo-sub">Battery Health</div>
@@ -264,6 +266,10 @@ tr.clickable:hover td{background:var(--bg3)}
       <div class="nav-item" data-page="alerting" data-perm="can_manage_users" onclick="nav('alerting')">
         <svg width="15" height="15" viewBox="0 0 15 15" fill="none"><path d="M7.5 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" stroke="currentColor" stroke-width="1.3"/><path d="M12 7.5h1M2 7.5H1M7.5 12v1M7.5 2V1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
         Alert Settings
+      </div>
+      <div class="nav-item" data-page="appearance" data-perm="can_manage_users" onclick="nav('appearance')">
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M9.2 2.2l3.6 3.6-6.3 6.3-4 .4.4-4z"/><path d="M7.6 3.8l3.6 3.6"/></svg>
+        Appearance
       </div>
       <div class="nav-item" data-page="audit" data-perm="can_manage_users" onclick="nav('audit')">
         <svg width="15" height="15" viewBox="0 0 15 15" fill="none"><rect x="2" y="2" width="11" height="11" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M5 5h5M5 7.5h5M5 10h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
@@ -309,6 +315,7 @@ tr.clickable:hover td{background:var(--bg3)}
 
     <div class="page active" id="page-overview">
       <div id="ov-battery"></div>
+      <div id="ov-loading" data-loading></div>
       <div class="page-header">
         <div>
           <div class="page-title">Overview</div>
@@ -358,6 +365,8 @@ tr.clickable:hover td{background:var(--bg3)}
         <div class="filter-btn" data-f="yellow" onclick="setFilter('yellow',this)">Warning</div>
         <div class="filter-btn" data-f="green" onclick="setFilter('green',this)">Healthy</div>
         <div class="filter-btn" data-f="unreachable" onclick="setFilter('unreachable',this)">Offline</div>
+        <div class="filter-btn" data-f="acked" onclick="setFilter('acked',this)">Acknowledged</div>
+        <div class="filter-btn" data-f="maint" onclick="setFilter('maint',this)">Maintenance</div>
         <div id="filter-clear-btn" onclick="setFilter('all',this)" style="display:none;padding:5px 12px;border-radius:var(--radius);font-size:12px;cursor:pointer;border:0.5px solid var(--red-border);background:var(--red-bg);color:var(--red-text);white-space:nowrap">✕ Clear filters</div>
         <div class="search-wrap"><input type="text" id="dev-search" placeholder="Search name, IP, serial…" oninput="renderDeviceTable()"></div>
         <select id="site-filter" onchange="renderDeviceTable()" style="max-width:160px"><option value="">All sites</option></select>
@@ -398,7 +407,7 @@ tr.clickable:hover td{background:var(--bg3)}
         <button onclick="loadAlertsPage()">↻ Refresh</button>
       </div>
       <div id="alerts-body">
-        <div style="color:var(--text3);font-size:13px;padding:20px 0">Loading…</div>
+        <div style="color:var(--text3);font-size:13px;padding:20px 0" data-loading>Loading…</div>
       </div>
     </div>
 
@@ -584,7 +593,7 @@ tr.clickable:hover td{background:var(--bg3)}
           <div style="overflow-x:auto">
             <table>
               <thead><tr><th>User</th><th>Role</th><th>Email</th><th>Alerts</th><th>Sites</th></tr></thead>
-              <tbody id="subs-tbody"><tr class="empty-row"><td colspan="5">Loading…</td></tr></tbody>
+              <tbody id="subs-tbody"><tr class="empty-row"><td colspan="5" data-loading>Loading…</td></tr></tbody>
             </table>
           </div>
           <div style="margin-top:12px"><button class="primary" onclick="saveSubscribers()">Save recipients</button></div>
@@ -731,7 +740,14 @@ tr.clickable:hover td{background:var(--bg3)}
       </div>
       <div id="sys-db" style="display:none"></div>
       <div id="sys-ssl" style="display:none"></div>
-      <div id="sys-body">Loading…</div>
+      <div id="sys-body" data-loading>Loading…</div>
+    </div>
+    <div class="page" id="page-appearance">
+      <div class="page-header">
+        <div><div class="page-title">Appearance</div><div class="page-sub">The same for everyone. People already signed in see a change the next time they load the page.</div></div>
+        <button class="primary" id="ap-save" onclick="saveAppearance()">Save</button>
+      </div>
+      <div id="ap-body"></div>
     </div>
     <div class="page" id="page-audit">
       <div class="page-header">
@@ -746,7 +762,7 @@ tr.clickable:hover td{background:var(--bg3)}
       <div class="table-wrap">
         <table>
           <thead><tr><th>Time</th><th>User</th><th>IP</th><th>Action</th><th>Detail</th><th>Result</th></tr></thead>
-          <tbody id="audit-tbody"><tr class="empty-row"><td colspan="6">Loading…</td></tr></tbody>
+          <tbody id="audit-tbody"><tr class="empty-row"><td colspan="6" data-loading>Loading…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -762,6 +778,21 @@ tr.clickable:hover td{background:var(--bg3)}
     <button class="drawer-close" onclick="closeDrawer()">✕</button>
   </div>
   <div class="drawer-body" id="dr-body"></div>
+</div>
+
+<!-- ACKNOWLEDGE / MAINTENANCE -->
+<div class="modal-backdrop" id="modal-quiet">
+  <div class="modal" role="dialog" aria-labelledby="qt-title" style="max-width:440px" onclick="event.stopPropagation()">
+    <div class="modal-title" id="qt-title"></div>
+    <p id="qt-help"></p>
+    <div id="qt-problems"></div>
+    <div class="form-row"><label for="qt-len">For how long</label><select id="qt-len" onchange="Quiet.custom()"></select></div>
+    <div class="form-row" id="qt-days-row"><label for="qt-days">Days</label><input type="number" id="qt-days" min="1" max="365" step="1"></div>
+    <div class="form-row" id="qt-until-row"><label for="qt-until">Ends at</label><input type="datetime-local" id="qt-until"></div>
+    <div class="form-row"><label for="qt-note">Note (optional)</label><input type="text" id="qt-note" maxlength="200" placeholder="Battery ordered, ticket number…"></div>
+    <div class="form-row" id="qt-site-row"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="qt-site"> <span id="qt-site-text"></span></label></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button onclick="closeModal('modal-quiet')">Cancel</button><button class="primary" id="qt-save" onclick="Quiet.save()">Save</button></div>
+  </div>
 </div>
 
 <!-- ADD/EDIT DEVICE MODAL -->
@@ -913,7 +944,10 @@ tr.clickable:hover td{background:var(--bg3)}
 
 <script src="xlsx-lite.js"></script>
 <script src="app.js"></script>
+<script src="quiet.js"></script>
 <script src="sysview.js"></script>
 <script src="systools.js"></script>
+<script src="looks.js"></script>
+<script src="fx.js"></script>
 </body>
 </html>

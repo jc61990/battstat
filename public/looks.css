@@ -1,0 +1,20 @@
+/* Animated logos and the battery loader, shared by the login page and the app */
+.lk{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;overflow:visible;display:block;--g:#5f9e2a;--a:#ef9f27;--r:#e24b4a}
+.lk .f{stroke:none;transform-box:fill-box;transform-origin:left;fill:var(--g);animation:lk-fill 1.7s cubic-bezier(.4,0,.2,1) both}
+@keyframes lk-fill{0%{transform:scaleX(0);fill:var(--r)}45%{fill:var(--a)}100%{transform:scaleX(1);fill:var(--g)}}
+.lk-charge .z{stroke:#fff;transform-box:fill-box;transform-origin:center;animation:lk-pop .4s 1.6s both}
+@keyframes lk-pop{0%{transform:scale(0)}60%{transform:scale(1.35)}100%{transform:scale(1)}}
+.lk-spark .o{stroke-dasharray:1;animation:lk-draw 1s ease-in-out both}
+.lk-spark .z{stroke:var(--a);stroke-dasharray:1;animation:lk-draw .2s .95s both,lk-flick .3s 1.15s}
+@keyframes lk-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes lk-flick{40%{opacity:.15}}
+.lk-spark .sp{stroke:var(--a);transform-box:view-box;transform-origin:10px 11.2px;opacity:0;animation:lk-ray .7s 1.1s}
+@keyframes lk-ray{0%{transform:scale(.4);opacity:0}30%{opacity:1}100%{transform:scale(1.15);opacity:0}}
+.lk-heartbeat .h{stroke:var(--g);stroke-dasharray:.35 .65;animation:lk-beat 1.7s linear infinite}.lk-heartbeat .h0{stroke:var(--g);opacity:.25}
+@keyframes lk-beat{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.lk-level .w{stroke:none;fill:var(--g);transition:fill .5s;animation:lk-wave 2.6s linear infinite}@keyframes lk-wave{to{transform:translateX(-8px)}}
+.lk-level .lv{transition:transform .8s cubic-bezier(.3,1.4,.5,1)}.lk-level.warn .w{fill:var(--a)}.lk-level.crit .w{fill:var(--r)}
+.lk-buddy .e{fill:currentColor;stroke:none;transform-box:fill-box;transform-origin:center;animation:lk-blink 4.2s infinite}@keyframes lk-blink{0%,44%,50%,90%,96%,100%{transform:scaleY(1)}47%,93%{transform:scaleY(.1)}}
+.lk-buddy .bod{transform-box:fill-box;transform-origin:50% 100%;animation:lk-bob 2.1s ease-in-out infinite}@keyframes lk-bob{50%{transform:translateY(-.7px) rotate(-2deg)}}
+.lk-buddy.warn{color:var(--a)}.lk-buddy.crit{color:var(--r)}.lk-buddy.crit .bod{animation:lk-jit .3s linear infinite}@keyframes lk-jit{50%{transform:translateX(.35px)}}
+.lk-load{display:inline-flex;align-items:center;gap:10px}.lk-load rect.q{animation:lk-q 1.4s infinite}@keyframes lk-q{0%,100%{opacity:.15}40%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.lk *,.lk-load *{animation:none!important;transition:none!important}}

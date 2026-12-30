@@ -10,6 +10,7 @@ const routes     = require('./routes');
 const authRoutes = require('./auth/routes');
 const { getTokenFromRequest } = require('./auth/middleware');
 const db         = require('./db');
+const appearance = require('./appearance');
 require('./system').installErrorCapture();
 const { startPoller, registerWsClient, unregisterWsClient } = require('./poller');
 const { execFileSync } = require('child_process');
@@ -83,7 +84,9 @@ app.use('/api',      (req, res) => res.status(404).json({ ok: false, error: 'Not
 
 // Login page -- always accessible
 app.get('/login', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'login.html'));
+  // ?preview=<look> is for the Appearance page: administrators only, and it never signs anyone in
+  const token = req.query.preview ? getTokenFromRequest(req) : null, s = token ? db.getSession(token) : null;
+  appearance.sendLogin(res, s && s.can_manage_users ? req.query.preview : null);
 });
 
 // All other routes -- require a valid session
@@ -91,7 +94,7 @@ function serveApp(req, res) {
   const token   = getTokenFromRequest(req);
   const session = token ? db.getSession(token) : null;
   if (!session) return res.redirect('/login');
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  appearance.sendApp(res);
 }
 app.get('/', serveApp);
 app.get('/{*splat}', serveApp);
@@ -141,6 +144,7 @@ server.listen(PORT, HOST, () => {
   if (db.bootRestore) db.auditSystem('DB_RESTORE', db.bootRestore.detail, db.bootRestore.ok);
   db.auditSystem('SERVICE_START', `BattStat ${version} started` + (lastVersion && lastVersion !== version ? `, was ${lastVersion}` : ''));
   if (lastVersion !== version) db.setSetting('last_version', version);
+  require('./silence').start();
   startPoller();
   require('./system').startSampler();
   require('./dbtools').startAutoBackup();

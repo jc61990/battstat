@@ -1,5 +1,5 @@
 /* System page + fleet battery (also on the Overview dashboard) */
-#ov-battery,#page-system{--text3:var(--text2);--ok:#5f9e2a;--warn:#ef9f27;--crit:#e24b4a;--line:#378add;--num:"Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",sans-serif}
+#ov-battery,#page-system{--text3:var(--text2);--ok:#5f9e2a;--warn:#ef9f27;--crit:#e24b4a;--line:#378add;--ack:#7d8792;--num:"Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",sans-serif}
 #sys-tabs{display:flex;gap:22px;margin-bottom:20px;border-bottom:1px solid var(--border)}
 #sys-tabs button{border:0;border-radius:0;background:none;padding:8px 0 10px;color:var(--text2);font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}
 #sys-tabs button:hover{color:var(--text)}
@@ -71,3 +71,14 @@
 #sys-ssl select{width:auto}
 @media(max-width:1250px){.sx-vitals{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 32px}.sx-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.sx-vitals,.sx-facts,.sx-log{grid-template-columns:minmax(0,1fr)}.sx-case{height:max(148px,calc(var(--mrows,8)*34px));grid-template-rows:repeat(var(--mrows,8),1fr)}.sx-hero h2{font-size:24px}}
+
+/* acknowledge and maintenance */
+.qt-bar{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:9px 12px;margin-bottom:8px;border-radius:var(--radius);font-size:13px;overflow-wrap:anywhere;background:var(--bg3);color:var(--text)}
+.qt-bar.maint{background:var(--blue-bg);color:var(--blue-text)}.qt-bar button,.qt-row button{flex:none}
+.qt-act{display:flex;gap:8px;margin-top:10px}
+.qt-h{font-size:15px;font-weight:600;margin:26px 0 8px}
+.qt-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer}.qt-row:hover{background:var(--bg3)}
+.qt-row span,.qt-row small,.qt-row div div{color:var(--text2);overflow-wrap:anywhere}.qt-row small{display:block;font-size:12px}
+.qt-more{margin-top:10px;border:0;background:none;padding:6px 0;color:var(--blue);font-size:13px}
+#qt-problems{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}#modal-quiet .form-row{margin-bottom:12px}#modal-quiet p{font-size:13px;color:var(--text2);margin-bottom:14px}
+.sx-hero .sx-cell.maint{background:repeating-linear-gradient(135deg,var(--line,#378add) 0 5px,transparent 5px 9px);box-shadow:inset 0 0 0 1.5px var(--line,#378add)}

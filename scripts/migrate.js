@@ -363,6 +363,18 @@ apply(29, 'output_status_and_settings', (db) => {
   db.exec("UPDATE alert_config SET smtp_tls_verify=1 WHERE smtp_host IS NULL OR smtp_host=''");
 });
 
+apply(30, 'device_silence', (db) => {
+  db.exec(`CREATE TABLE IF NOT EXISTS device_silence (
+    device_id  INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    kind       TEXT    NOT NULL CHECK (kind IN ('ack','maint')),
+    until_ts   INTEGER NOT NULL,
+    keys       TEXT    NOT NULL DEFAULT '{}',
+    note       TEXT    NOT NULL DEFAULT '',
+    by_user    TEXT    NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (device_id, kind))`);
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

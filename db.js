@@ -688,6 +688,15 @@ module.exports = {
     return db.prepare('SELECT * FROM alert_history WHERE device_id=? ORDER BY ts DESC LIMIT ?').all(deviceId, limit || 10);
   },
 
+  // ── Acknowledged problems and maintenance (see silence.js) ──────────────────
+  getSilences() { return db.prepare('SELECT * FROM device_silence').all(); },
+  saveSilence(deviceId, kind, until, keys, note, user) {
+    db.prepare(`INSERT INTO device_silence (device_id,kind,until_ts,keys,note,by_user) VALUES (?,?,?,?,?,?)
+      ON CONFLICT(device_id,kind) DO UPDATE SET until_ts=excluded.until_ts,keys=excluded.keys,note=excluded.note,by_user=excluded.by_user,created_at=unixepoch()`).run(deviceId, kind, until, keys, note || '', user);
+  },
+  setSilenceKeys(deviceId, keys) { db.prepare("UPDATE device_silence SET keys=? WHERE device_id=? AND kind='ack'").run(keys, deviceId); },
+  deleteSilence(deviceId, kind) { return db.prepare('DELETE FROM device_silence WHERE device_id=? AND kind=?').run(deviceId, kind).changes > 0; },
+
   // ── Alerting ────────────────────────────────────────────────────────────────
   getAlertConfig() {
     const r = db.prepare('SELECT * FROM alert_config WHERE id=1').get();

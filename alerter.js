@@ -13,23 +13,24 @@ const POWER_EVENT_REASONS = new Set([
   'Excessive input voltage fluctuation', 'High line voltage',
 ]);
 
-const STATUS_LABEL = { red:'Critical', yellow:'Warning', unreachable:'Offline', green:'Healthy' };
+const STATUS_LABEL = { red:'Critical', yellow:'Warning', unreachable:'Offline', green:'Healthy', acked:'Acknowledged problem' };
 const STATUS_COLOR = { red:'#dc2626', yellow:'#d97706', unreachable:'#6b7280', green:'#16a34a' };
 
 let _warnDays = 60;   // set from alert config at the start of each check
 
-function battStatusFromPoll(poll) {
-  if (!poll || !poll.reachable) return 'unreachable';
+// acked(problem, level) says whether that problem has been acknowledged and should be left out
+function battStatusFromPoll(poll, acked = () => false) {
+  if (!poll || !poll.reachable) return acked('offline', 2) ? 'green' : 'unreachable';
   const { batt_capacity: cap, batt_temperature: temp, batt_run_time: rt, batt_status: st, batt_replace_date: rd } = poll;
-  if (['batteryLow','batteryInFaultCondition','batteryDepleted'].includes(st)) return 'red';
-  if (cap  !== null && cap  < 20)  return 'red';
-  if (temp !== null && temp >= 45) return 'red';
-  if (rt   !== null && rt   < 10)  return 'red';
-  if (rd) { const d = new Date(rd); if (!isNaN(d) && d < new Date()) return 'red'; }
-  if (cap  !== null && cap  < 40)  return 'yellow';
-  if (temp !== null && temp >= 40) return 'yellow';
-  if (rt   !== null && rt   < 20)  return 'yellow';
-  if (rd) { const d = new Date(rd); if (!isNaN(d) && (d - new Date()) / 86400000 < _warnDays) return 'yellow'; }
+  if (['batteryLow','batteryInFaultCondition','batteryDepleted'].includes(st) && !acked('fault', 2)) return 'red';
+  if (cap  !== null && cap  < 20  && !acked('charge', 2))  return 'red';
+  if (temp !== null && temp >= 45 && !acked('temp', 2))    return 'red';
+  if (rt   !== null && rt   < 10  && !acked('runtime', 2)) return 'red';
+  if (rd && !acked('replace', 2)) { const d = new Date(rd); if (!isNaN(d) && d < new Date()) return 'red'; }
+  if (cap  !== null && cap  < 40  && !acked('charge', 1))  return 'yellow';
+  if (temp !== null && temp >= 40 && !acked('temp', 1))    return 'yellow';
+  if (rt   !== null && rt   < 20  && !acked('runtime', 1)) return 'yellow';
+  if (rd && !acked('replace', 1)) { const d = new Date(rd); if (!isNaN(d) && (d - new Date()) / 86400000 < _warnDays) return 'yellow'; }
   return 'green';
 }
 
@@ -323,13 +324,36 @@ async function checkAll(pollResults) {
   const reminders = [];   // repeats are collected here and sent as one summary per person
   const remind = (device, site, status, label, reasons, mark) => { if (now >= _retryAt) reminders.push({ device, site, status, label, reasons, mark }); };
 
+  const silenced = require('./silence').active();
+
   for (const result of pollResults) {
     const device = devices.find(d => d.id === result.device_id);
     if (!device) continue;
     const site  = sites.find(s => s.id === device.site_id);
     const poll  = result;
     const reachable = !!poll.reachable;
-    const status = battStatusFromPoll(poll);
+
+    // Maintenance: no alerts at all. Keep the bookkeeping current, so that work on the UPS
+    // (unplugging it, a self-test) is not reported afterwards, and start fresh when it ends.
+    if (silenced[device.id]?.maint) {
+      const st = db.getAlertState(device.id);
+      if (st) {
+        if (st.alerted_status) db.clearAlertState(device.id);
+        if (st.on_battery_since) db.clearAlertStateField(device.id, 'on_battery_since');
+        if (st.not_charging_at) db.clearAlertStateField(device.id, 'not_charging_at');
+        if (st.consecutive_failures) db.updateAlertStateField(device.id, 'consecutive_failures', 0);
+        if (reachable) {
+          if (poll.last_xfer_reason) db.updateAlertStateField(device.id, 'last_xfer_reason', poll.last_xfer_reason);
+          if (poll.self_test_result) db.updateAlertStateField(device.id, 'last_self_test', poll.self_test_result);
+          if (poll.batt_capacity != null) db.updateAlertStateField(device.id, 'last_capacity', poll.batt_capacity);
+        }
+      }
+      continue;
+    }
+    const ackKeys = silenced[device.id]?.ack?.keys || {};
+    const acked   = (k, level) => (ackKeys[k] || 0) >= level;
+    const actual  = battStatusFromPoll(poll);
+    const status  = battStatusFromPoll(poll, acked);
 
     db.upsertAlertState(device.id, status, reachable);
     let state = db.getAlertState(device.id);
@@ -377,7 +401,7 @@ async function checkAll(pollResults) {
     }
 
     // ── Self-test failure ──────────────────────────────────────────────────
-    if (reachable && cfg.alert_self_test_fail && poll.self_test_result === 'Fail') {
+    if (reachable && cfg.alert_self_test_fail && poll.self_test_result === 'Fail' && !acked('selftest', 2)) {
       const lastSelfTest = state?.last_self_test;
       if (lastSelfTest !== 'Fail') {
         const email = buildSimpleEmail(device, site, poll, '🧪', '#dc2626', 'Self-Test Failed',
@@ -393,7 +417,7 @@ async function checkAll(pollResults) {
     }
 
     // ── Not charging (capacity declining) ──────────────────────────────────
-    if (reachable && cfg.alert_not_charging && poll.batt_capacity !== null) {
+    if (reachable && cfg.alert_not_charging && !acked('charging', 1) && poll.batt_capacity !== null) {
       const lastCap = state?.last_capacity;
       const notChargingAt = state?.not_charging_at;
       if (lastCap !== null && lastCap !== undefined && poll.batt_capacity < lastCap - 5) {
@@ -415,7 +439,7 @@ async function checkAll(pollResults) {
     }
 
     // ── Battery age ────────────────────────────────────────────────────────
-    if (reachable && cfg.alert_battery_age && device.battery_installed) {
+    if (reachable && cfg.alert_battery_age && !acked('replace', 1) && device.battery_installed) {
       const installedDate = new Date(device.battery_installed);
       if (!isNaN(installedDate)) {
         const ageYears = (Date.now() - installedDate) / (365.25 * 24 * 3600 * 1000);
@@ -444,7 +468,7 @@ async function checkAll(pollResults) {
     if (reachable && cfg.alert_high_load && poll.output_load !== null) {
       const threshold = parseInt(cfg.high_load_threshold) || 80;
       const loadAlertedAt = state?.load_alerted_at || 0;
-      if (poll.output_load >= threshold && due(loadAlertedAt)) {
+      if (poll.output_load >= threshold && due(loadAlertedAt) && !acked('load', 1)) {
         const mark = () => db.updateAlertStateField(device.id, 'load_alerted_at', now);
         if (loadAlertedAt) remind(device, site, 'yellow', 'Warning', [`High output load: ${poll.output_load}% (limit ${threshold}%)`], mark);
         else {
@@ -466,7 +490,7 @@ async function checkAll(pollResults) {
     if (reachable && cfg.alert_high_temp && poll.batt_temperature !== null) {
       const threshold = parseInt(cfg.high_temp_threshold) || 35;
       const tempAlertedAt = state?.temp_alerted_at || 0;
-      if (poll.batt_temperature >= threshold && due(tempAlertedAt)) {
+      if (poll.batt_temperature >= threshold && due(tempAlertedAt) && !acked('temp', 1)) {
         const mark = () => db.updateAlertStateField(device.id, 'temp_alerted_at', now);
         if (tempAlertedAt) remind(device, site, 'yellow', 'Warning', [`High temperature: ${poll.batt_temperature}°C (limit ${threshold}°C)`], mark);
         else {
@@ -487,6 +511,12 @@ async function checkAll(pollResults) {
     const needsAlert = (status === 'red' && cfg.alert_critical) ||
                        (status === 'yellow' && cfg.alert_warning) ||
                        (status === 'unreachable' && cfg.alert_offline);
+
+    // Only acknowledged problems are left: say nothing, but not "resolved" either
+    if (actual !== 'green' && status === 'green') {
+      if (state?.alerted_status && state.alerted_status !== 'acked') db.updateAlertStateField(device.id, 'alerted_status', 'acked');
+      continue;
+    }
 
     if (!needsAlert) {
       // Send resolved email if previously alerted and now healthy

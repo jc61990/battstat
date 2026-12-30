@@ -2,6 +2,7 @@
 
 const API = '/api';
 let state = {
+  silences: {},   // device id -> { ack, maint }, see quiet.js
   pings: {},
   sites: [],
   devices: [],
@@ -55,6 +56,7 @@ function nav(page, filter) {
   if (page === 'alerting') { loadAlertConfig(); loadSubscribers(); }
   if (page === 'alerts')   loadAlertsPage();
   if (page === 'users') { if(typeof loadAdminData==='function'){loadAdminData();loadLdapConfig();} }
+  if (page === 'appearance') loadAppearance();
   if (page === 'audit') { if(typeof loadAuditLog==='function') loadAuditLog(); }
   if (_sysTimer) { clearInterval(_sysTimer); _sysTimer = null; }
   if (page === 'system') { sysTab(_sys.tab || 'overview'); }
@@ -142,61 +144,62 @@ function markSeen(id, reachable) {
   if (d) d.last_seen = Math.floor(Date.now() / 1000);
 }
 
+// red, yellow, green, unreachable, or: maint (in maintenance), acked (everything wrong has been acknowledged)
 function battStatus(poll, device) {
+  const id = device ? device.id : null, quiet = typeof Quiet !== 'undefined' && id !== null;
+  if (quiet && Quiet.of(id).maint) return 'maint';
+  const all = !poll || !poll.reachable ? [{ k: 'offline', level: 'red' }] : getAlerts(poll, device), open = quiet ? all.filter(a => !Quiet.covers(id, a)) : all;
+  if (all.length && !open.length) return 'acked';
   if (!poll || !poll.reachable) return 'unreachable';
-  const alerts = getAlerts(poll, device);
-  const crit = alerts.filter(a => a.level === 'red');
-  if (crit.length) return 'red';
-  const warn = alerts.filter(a => a.level === 'yellow');
-  if (warn.length) return 'yellow';
-  return 'green';
+  return open.some(a => a.level === 'red') ? 'red' : open.length ? 'yellow' : 'green';
 }
 
+// Each alert has a kind (k) that matches problems() in silence.js, so that it can be acknowledged
 function getAlerts(poll, device) {
   const alerts = [];
   if (!poll || !poll.reachable) {
-    alerts.push({ level: 'red', msg: snmpOff(poll) ? 'SNMP not responding (device is up)' : 'Device unreachable' });
+    alerts.push({ k: 'offline', level: 'red', msg: snmpOff(poll) ? 'SNMP not responding (device is up)' : 'Device unreachable' });
     return alerts;
   }
   if (poll.output_status === 'On battery' && poll.last_xfer_reason !== 'Self test')
-    alerts.push({ level: 'red', msg: 'Running on battery power' });
+    alerts.push({ k: 'power', level: 'red', msg: 'Running on battery power' });
   if (poll.batt_capacity !== null && poll.batt_capacity <= 20)
-    alerts.push({ level: 'red', msg: `Battery critical — ${poll.batt_capacity}% charge` });
+    alerts.push({ k: 'charge', level: 'red', msg: `Battery critical — ${poll.batt_capacity}% charge` });
   else if (poll.batt_capacity !== null && poll.batt_capacity <= 40)
-    alerts.push({ level: 'yellow', msg: `Battery low — ${poll.batt_capacity}% charge` });
+    alerts.push({ k: 'charge', level: 'yellow', msg: `Battery low — ${poll.batt_capacity}% charge` });
 
   if (poll.batt_status && poll.batt_status.toLowerCase().includes('low'))
-    alerts.push({ level: 'red', msg: `UPS reports battery low` });
+    alerts.push({ k: 'fault', level: 'red', msg: `UPS reports battery low` });
   if (poll.batt_status && poll.batt_status.toLowerCase().includes('fault'))
-    alerts.push({ level: 'red', msg: `Battery fault condition` });
+    alerts.push({ k: 'fault', level: 'red', msg: `Battery fault condition` });
   if (poll.batt_status && poll.batt_status.toLowerCase().includes('deplet'))
-    alerts.push({ level: 'red', msg: `Battery depleted` });
+    alerts.push({ k: 'fault', level: 'red', msg: `Battery depleted` });
 
   if (poll.batt_temperature !== null) {
     if (poll.batt_temperature >= 45)
-      alerts.push({ level: 'red', msg: `Critical temperature — ${poll.batt_temperature}°C` });
+      alerts.push({ k: 'temp', level: 'red', msg: `Critical temperature — ${poll.batt_temperature}°C` });
     else if (poll.batt_temperature >= 40)
-      alerts.push({ level: 'yellow', msg: `High temperature — ${poll.batt_temperature}°C` });
+      alerts.push({ k: 'temp', level: 'yellow', msg: `High temperature — ${poll.batt_temperature}°C` });
   }
 
   if (poll.batt_run_time !== null && poll.batt_run_time <= 10)
-    alerts.push({ level: 'red', msg: `Runtime critical — ${poll.batt_run_time} min` });
+    alerts.push({ k: 'runtime', level: 'red', msg: `Runtime critical — ${poll.batt_run_time} min` });
   else if (poll.batt_run_time !== null && poll.batt_run_time <= 20)
-    alerts.push({ level: 'yellow', msg: `Runtime low — ${poll.batt_run_time} min` });
+    alerts.push({ k: 'runtime', level: 'yellow', msg: `Runtime low — ${poll.batt_run_time} min` });
 
   const rdt = battReplaceDate(device.battery_installed);
   const days = daysUntil(rdt ? ymd(rdt) : null);
   if (days !== null && days < 0)
-    alerts.push({ level: 'red', msg: `Battery replacement overdue (${Math.abs(days)}d)` });
+    alerts.push({ k: 'replace', level: 'red', msg: `Battery replacement overdue (${Math.abs(days)}d)` });
   else if (days !== null && days < battWarnDays())
-    alerts.push({ level: 'yellow', msg: `Battery replacement due in ${days}d` });
+    alerts.push({ k: 'replace', level: 'yellow', msg: `Battery replacement due in ${days}d` });
 
   if (poll.batt_replace_date) {
     const rd = daysUntil(poll.batt_replace_date);
     if (rd !== null && rd < 0)
-      alerts.push({ level: 'red', msg: `UPS reports battery past replace date` });
+      alerts.push({ k: 'replace', level: 'red', msg: `UPS reports battery past replace date` });
     else if (rd !== null && rd < battWarnDays())
-      alerts.push({ level: 'yellow', msg: `UPS recommends battery replacement in ${rd}d` });
+      alerts.push({ k: 'replace', level: 'yellow', msg: `UPS recommends battery replacement in ${rd}d` });
   }
 
   return alerts;
@@ -303,7 +306,7 @@ function snmpOff(p) { return !!(p && p.raw_error && p.raw_error.startsWith('SNMP
 
 function statusPill(status, poll) {
   if (status === 'unreachable' && snmpOff(poll)) return pillHtml('yellow', 'No SNMP');
-  const map = { green: ['green', 'Good'], yellow: ['yellow', 'Warn'], red: ['red', 'Crit'], unreachable: ['gray', 'Offline'] };
+  const map = { green: ['green', 'Good'], yellow: ['yellow', 'Warn'], red: ['red', 'Crit'], unreachable: ['gray', 'Offline'], acked: ['gray', 'Acked'], maint: ['blue', 'Maint'] };
   const [cls, lbl] = map[status] || ['gray', status];
   return pillHtml(cls, lbl);
 }
@@ -352,6 +355,8 @@ async function loadAll() {
     renderAll();
   } catch (e) {
     toast('Failed to load data: ' + e.message, 'error');
+  } finally {
+    if (typeof Fx !== 'undefined') Fx.doneLoading();
   }
 }
 
@@ -431,8 +436,8 @@ function loadAlertsPage() {
   if (!alerting.length) {
     body.innerHTML = `<div style="padding:40px 0;text-align:center;color:var(--text3)">
       <div style="font-size:32px;margin-bottom:8px">✓</div>
-      <div style="font-size:14px">All devices healthy</div>
-    </div>`;
+      <div style="font-size:14px">${Quiet.summary() ? 'Nothing needs attention' : 'All devices healthy'}</div>
+    </div>` + Quiet.lists();
     return;
   }
 
@@ -469,6 +474,7 @@ function loadAlertsPage() {
         ${d.floor ? `<span style="font-size:11px;color:var(--text3)">${esc(d.floor)}</span>` : ''}
         <span style="font-size:11px;font-family:monospace;color:var(--text3)">${esc(d.ip)}</span>
         <span style="font-size:10px;color:var(--text3)">${fmtSeen(d)}</span>
+        ${Quiet.can() ? `<button class="sm" onclick="event.stopPropagation();Quiet.ask(${d.id},'ack')">Acknowledge</button>` : ''}
       </div>
       <!-- Row 2: model + part + metrics -->
       <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
@@ -479,7 +485,7 @@ function loadAlertsPage() {
       <!-- Row 3: reasons -->
       ${reasons.length ? `<div style="margin-top:3px;font-size:11px;color:var(--text2)">${reasons.join(' · ')}</div>` : ''}
     </div>`;
-  }).join('');
+  }).join('') + Quiet.lists();
 }
 
 function getAlertReasons(p, d, s) {
@@ -565,13 +571,13 @@ function renderOverview() {
   const attnEl = document.getElementById('alert-list');
   document.getElementById('attn-count').textContent = attention.length ? `(${attention.length})` : '';
   if (!attention.length) {
-    attnEl.innerHTML = `<div style="padding:16px;color:var(--text3);font-size:13px;text-align:center;background:var(--bg2);border-radius:var(--radius);border:0.5px solid var(--border)">All devices healthy</div>`;
+    attnEl.innerHTML = `<div style="padding:16px;color:var(--text3);font-size:13px;text-align:center;background:var(--bg2);border-radius:var(--radius);border:0.5px solid var(--border)">${Quiet.summary() ? 'Nothing needs attention' : 'All devices healthy'}</div>`;
   } else {
     attnEl.innerHTML = attention.map(({ d, p, s }) => {
-      const alerts = getAlerts(p, d);
+      const alerts = getAlerts(p, d).filter(a => !Quiet.covers(d.id, a));
       const msgs = alerts.map(a => a.msg).join(' · ');
       const site = state.sites.find(si => si.id === d.site_id);
-      return `<div class="alert-row ${s}" onclick="openDrawer(${d.id})">
+      return `<div class="alert-row ${s}" data-alert="${+d.id}" onclick="openDrawer(${d.id})">
         <div class="alert-dot"></div>
         <div class="alert-body">
           <div class="alert-name">${esc(d.name)} — ${esc(d.model || p?.model_snmp || '')}</div>
@@ -583,20 +589,24 @@ function renderOverview() {
     }).join('');
   }
 
+  attnEl.insertAdjacentHTML('beforeend', Quiet.summary());
+
   const sgEl = document.getElementById('sites-grid');
   sgEl.innerHTML = state.sites.map(site => {
     const devs = state.devices.filter(d => d.site_id === site.id);
-    let sg = 0, sy = 0, sr = 0;
+    let sg = 0, sy = 0, sr = 0, sm = 0;
     for (const d of devs) {
       const s = battStatus(state.polls[d.id], d);
       if (s === 'green') sg++;
       else if (s === 'yellow') sy++;
+      else if (s === 'acked' || s === 'maint') sm++;
       else sr++;
     }
     const total = devs.length || 1;
     const gw = Math.round((sg / total) * 100);
     const yw = Math.round((sy / total) * 100);
-    const rw = 100 - gw - yw;
+    const mw = Math.round((sm / total) * 100);
+    const rw = Math.max(0, 100 - gw - yw - mw);
     return `<div class="site-card" onclick="nav('devices');document.getElementById('site-filter').value='${site.id}';renderDeviceTable()">
       <div class="site-card-name">${esc(site.name)}</div>
       <div class="site-card-loc">${esc(site.location)}</div>
@@ -604,6 +614,7 @@ function renderOverview() {
         <div class="site-bar" style="flex:${gw||0.5};background:#639922"></div>
         <div class="site-bar" style="flex:${yw||0.5};background:#ef9f27"></div>
         <div class="site-bar" style="flex:${rw||0.5};background:#e24b4a"></div>
+        ${sm ? `<div class="site-bar" style="flex:${mw};background:var(--text3)"></div>` : ''}
       </div>
       <div class="site-counts">
         <span class="site-count" style="color:#3b6d11"><span class="dot-xs" style="background:#639922"></span>${sg}</span>
@@ -613,6 +624,7 @@ function renderOverview() {
       </div>
     </div>`;
   }).join('');
+  if (typeof Fx !== 'undefined') Fx.overview();
 }
 
 let _sortCol = 'status', _sortDir = 1;
@@ -677,7 +689,7 @@ function exportDevicesXlsx() {
     return true;
   });
 
-  const statusOrder = { red: 0, unreachable: 1, yellow: 2, green: 3 };
+  const statusOrder = { red: 0, unreachable: 1, yellow: 2, acked: 3, maint: 4, green: 5 };
   devs.sort((a, b) => {
     const pa = state.polls[a.id], pb = state.polls[b.id];
     let av, bv;
@@ -701,7 +713,7 @@ function exportDevicesXlsx() {
     return 0;
   });
 
-  const statusLabel = { red: 'Critical', yellow: 'Warning', green: 'Healthy', unreachable: 'Offline' };
+  const statusLabel = { red: 'Critical', yellow: 'Warning', green: 'Healthy', unreachable: 'Offline', acked: 'Acknowledged', maint: 'Maintenance' };
 
   const rows = devs.map(d => {
     const p    = state.polls[d.id];
@@ -761,7 +773,7 @@ function renderDeviceTable() {
     return true;
   });
 
-  const statusOrder = { red: 0, unreachable: 1, yellow: 2, green: 3 };
+  const statusOrder = { red: 0, unreachable: 1, yellow: 2, acked: 3, maint: 4, green: 5 };
   devs.sort((a, b) => {
     const pa = state.polls[a.id], pb = state.polls[b.id];
     let av, bv;
@@ -892,11 +904,12 @@ function openDrawer(deviceId) {
           ? alerts.map(a => `<div class="alert-chip ${a.level}">${esc(a.msg)}</div>`).join('')
           : '<div class="alert-chip green">No active alerts — operating normally</div>'}
       </div>
+      <div id="dr-quiet" style="margin-top:10px"></div>
     </div>
 
     <div class="dp-sec">
       <div class="dp-sec-title">Alert history</div>
-      <div id="dr-alert-history" style="font-size:12px;color:var(--text3)">Loading…</div>
+      <div id="dr-alert-history" style="font-size:12px;color:var(--text3)">${typeof Looks !== 'undefined' ? Looks.loading() : 'Loading…'}</div>
     </div>
 
     <div class="dp-sec">
@@ -1023,6 +1036,7 @@ function openDrawer(deviceId) {
     const el = document.getElementById('dr-alert-history');
     if (el) el.textContent = 'Could not load history.';
   });
+  Quiet.paintDrawer(d.id);
 }
 
 function closeDrawer() {
@@ -1427,6 +1441,7 @@ function connectWs() {
     state.wsOk = true;
     document.getElementById('ws-dot').className = 'ws-dot connected';
     document.getElementById('ws-status').textContent = 'Live';
+    if (typeof Quiet !== 'undefined') Quiet.load();   // catch up on anything missed while disconnected
   };
 
   ws.onclose = (ev) => {
@@ -1442,12 +1457,14 @@ function connectWs() {
   ws.onmessage = (e) => {
     try {
       const { event, data } = JSON.parse(e.data);
+      if (event === 'silence_update') Quiet.update(data);
       if (event === 'ping_update') {
         state.pings = {};
         for (const r of data) if (!state.allowedSiteIds || state.allowedSiteIds.includes(r.site_id)) state.pings[r.device_id] = r;
         renderAll();
       }
       if (event === 'poll_complete') {
+        if (typeof Fx !== 'undefined') Fx.polled();
         for (const item of data) {
           const prevPoll = state.polls[item.device_id];
           const prevStatus = prevPoll ? battStatus(prevPoll, state.devices.find(d => d.id === item.device_id)) : null;
@@ -1487,7 +1504,7 @@ function checkStatusChangeNotif(deviceId, prevStatus, newStatus) {
   const icon  = { red: '🔴', yellow: '🟡', unreachable: '⚫', green: '🟢' };
 
   // Notify on any status change (worse or recovery)
-  if (prevStatus === newStatus) return;
+  if (prevStatus === newStatus || newStatus === 'maint' || newStatus === 'acked') return;
 
   const reasons = getAlertReasons(poll, device, newStatus);
   const notif = {
