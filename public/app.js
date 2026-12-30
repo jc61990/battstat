@@ -1221,6 +1221,7 @@ async function loadAlertConfig() {
     document.getElementById('alert-smtp-host').value          = cfg.smtp_host || '';
     document.getElementById('alert-smtp-port').value          = cfg.smtp_port || 587;
     document.getElementById('alert-smtp-secure').checked      = !!cfg.smtp_secure;
+    document.getElementById('alert-smtp-verify').checked      = !!cfg.smtp_tls_verify;
     document.getElementById('alert-smtp-user').value          = cfg.smtp_user || '';
     document.getElementById('alert-smtp-pass').value          = '';
     document.getElementById('alert-smtp-from').value          = cfg.smtp_from || '';
@@ -1249,6 +1250,7 @@ async function saveAlertConfig() {
     smtp_host:            document.getElementById('alert-smtp-host').value.trim(),
     smtp_port:            parseInt(document.getElementById('alert-smtp-port').value) || 587,
     smtp_secure:          document.getElementById('alert-smtp-secure').checked,
+    smtp_tls_verify:      document.getElementById('alert-smtp-verify').checked,
     smtp_user:            document.getElementById('alert-smtp-user').value.trim(),
     smtp_pass:            document.getElementById('alert-smtp-pass').value,
     smtp_from:            document.getElementById('alert-smtp-from').value.trim(),
@@ -1579,7 +1581,8 @@ function esc(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
@@ -1759,7 +1762,7 @@ function renderSessionsTable() {
       <td>${esc(s.role_name)}</td>
       <td class="mono" style="font-size:11px">${esc(s.ip_address||'—')}</td>
       <td class="last-seen">${fmtTs(s.last_seen)}</td>
-      <td><button class="sm danger" onclick="revokeSession('${esc(s.token)}')">Revoke</button></td>
+      <td><button class="sm danger" onclick="revokeSession(${+s.id})">Revoke</button></td>
     </tr>`).join('');
 }
 
@@ -1984,9 +1987,9 @@ async function deleteGroupMap(id) {
   catch (e) { toast(e.message,'error'); }
 }
 
-async function revokeSession(token) {
+async function revokeSession(id) {
   if (!confirm('Revoke this session? That user will be signed out.')) return;
-  try { await apiFetch(`/auth/sessions/${token}`,{method:'DELETE'}); toast('Session revoked','success'); await loadAdminData(); }
+  try { await apiFetch(`/auth/sessions/${id}`,{method:'DELETE'}); toast('Session revoked','success'); await loadAdminData(); }
   catch (e) { toast(e.message,'error'); }
 }
 

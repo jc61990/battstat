@@ -39,7 +39,8 @@ const loginLimiter = rateLimit({
 });
 
 router.post('/login', loginLimiter, async (req, res) => {
-  const { username, password, persistent } = req.body;
+  const { persistent } = req.body || {};
+  const username = String(req.body?.username ?? '').slice(0, 256), password = String(req.body?.password ?? '').slice(0, 1024);
   const ip = req.ip || '';
   const ua = req.headers['user-agent'] || '';
 
@@ -139,7 +140,7 @@ router.get('/me', requireAuth, (req, res) => {
   });
 });
 
-router.get('/roles', requireAuth, (req, res) => ok(res, db.getRoles()));
+router.get('/roles', requirePerm('can_manage_users'), (req, res) => ok(res, db.getRoles()));
 
 router.post('/roles', requirePerm('can_manage_users'), (req, res) => {
   const { name, description, can_view, can_edit_devices, can_manage_sites, can_manage_users, can_manage_snmp, can_poll, site_ids } = req.body;
@@ -205,9 +206,13 @@ router.put('/users/:id', requirePerm('can_manage_users'), (req, res) => {
   const { display_name, email, role_id, is_active, session_type, session_ttl_h, password } = req.body;
   if (role_id && !db.getRole(role_id)) return err(res, 'Role not found', 404);
   if (password && password.length < 8) return err(res, 'Password must be at least 8 characters');
+  const newRole = db.getRole(role_id || user.role_id);
+  if ((!is_active || !newRole.can_manage_users) && db.isLastLocalAdmin(user.id))
+    return err(res, 'This is the last active local administrator. Keep one so you can sign in if AD is unavailable.');
   try {
     const updated = db.updateUser(req.params.id, { display_name, email, role_id: role_id||user.role_id, is_active, session_type, session_ttl_h, password });
-    if (password) db.deleteUserSessions(user.id, 'local');
+    if (password || !is_active) db.deleteUserSessions(user.id, 'local');   // signed out everywhere, immediately
+    else db.setSessionsRole(user.id, 'local', newRole.id);
     db.auditLog(req.session.username, req.ip, 'UPDATE_USER', user.username, '', true);
     ok(res, updated);
   } catch (e) { err(res, e.message); }
@@ -219,6 +224,7 @@ router.delete('/users/:id', requirePerm('can_manage_users'), (req, res) => {
   if (user.id === req.session.user_id && req.session.user_type === 'local') {
     return err(res, 'Cannot delete your own account');
   }
+  if (db.isLastLocalAdmin(user.id)) return err(res, 'This is the last active local administrator. Keep one so you can sign in if AD is unavailable.');
   db.deleteUser(req.params.id);
   db.deleteUserSessions(req.params.id, 'local');
   db.auditLog(req.session.username, req.ip, 'DELETE_USER', user.username, '', true);
@@ -237,6 +243,9 @@ router.post('/ldap/config', requirePerm('can_manage_users'), (req, res) => {
     const body = { ...req.body };
     if (!body.bind_password || body.bind_password === '********') {
       const existing = db.getLdapConfig();
+      // never send the stored password to a server or account it was not saved for
+      if (existing.bind_password && ((body.url || '') !== existing.url || (body.bind_dn || '') !== existing.bind_dn))
+        return err(res, 'Enter the bind password again when changing the server or Bind DN');
       body.bind_password = existing.bind_password || '';
     }
     const saved = db.saveLdapConfig(body);
@@ -299,8 +308,9 @@ router.delete('/ldap/groups/:id', requirePerm('can_manage_users'), (req, res) =>
 
 router.get('/sessions', requirePerm('can_manage_users'), (req, res) => ok(res, db.getActiveSessions()));
 
-router.delete('/sessions/:token', requirePerm('can_manage_users'), (req, res) => {
-  db.deleteSession(req.params.token);
+router.delete('/sessions/:id', requirePerm('can_manage_users'), (req, res) => {
+  db.deleteSessionById(req.params.id);
+  db.auditLog(req.session.username, req.ip, 'REVOKE_SESSION', req.params.id, '', true);
   ok(res, null);
 });
 

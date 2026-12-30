@@ -50,13 +50,13 @@ detect_distro() {
 
 # -- System dependency check --------------------------------------------------
 # Runs on every install/upgrade. Installs anything missing (git, curl, rsync,
-# openssl, sqlite3 CLI) and verifies Node 18+ and npm. Build tools are handled
+# openssl, sqlite3 CLI) and verifies Node 20+ and npm. Build tools are handled
 # by ensure_build_tools.
 ensure_dependencies() {
   detect_distro
   info "Checking system dependencies..."
   local pkgs=() cmd
-  for cmd in git curl rsync openssl sqlite3 ping; do
+  for cmd in git curl rsync openssl sqlite3 ping runuser; do
     command -v "$cmd" &>/dev/null || pkgs+=("$cmd")
   done
 
@@ -66,6 +66,7 @@ ensure_dependencies() {
     for cmd in "${pkgs[@]}"; do
       case "$DISTRO:$cmd" in
         debian:sqlite3) inst+=("sqlite3") ;;
+        *:runuser) inst+=("util-linux") ;;
         debian:ping) inst+=("iputils-ping") ;;
         fedora:ping|rhel:ping) inst+=("iputils") ;;
         fedora:sqlite3|rhel:sqlite3) inst+=("sqlite") ;;
@@ -83,7 +84,8 @@ ensure_dependencies() {
 
   command -v node &>/dev/null || { error "Node.js not found (run install.sh)"; exit 1; }
   local nv; nv=$(node -p "process.versions.node.split('.')[0]")
-  [ "$nv" -ge 18 ] || { error "Node.js 18+ required (found $(node -v))"; exit 1; }
+  [ "$nv" -ge 20 ] || { error "Node.js 20+ required (found $(node -v)). Run install.sh to update it."; exit 1; }
+  [ "$nv" -ge 22 ] || warn "Node.js $(node -v) no longer gets security updates. Run install.sh to move to Node.js 24."
   command -v npm &>/dev/null || { error "npm not found"; exit 1; }
   success "Dependencies OK (node $(node -v), npm $(npm -v))"
 }
@@ -128,14 +130,14 @@ ensure_node() {
   if command -v node &>/dev/null; then
     local ver
     ver=$(node -e "process.stdout.write(process.version.split('.')[0].slice(1))")
-    if [ "$ver" -lt 18 ]; then
-      warn "Node.js v${ver} found but 18+ is required -- upgrading..."
+    if [ "$ver" -lt 22 ]; then
+      warn "Node.js v${ver} no longer gets security updates -- installing Node.js 24 LTS..."
       install_node
     else
       success "Node.js $(node --version) already installed"
     fi
   else
-    info "Node.js not found -- installing Node.js 20 LTS..."
+    info "Node.js not found -- installing Node.js 24 LTS..."
     install_node
   fi
   success "npm $(npm --version)"
@@ -145,11 +147,11 @@ install_node() {
   detect_distro
   case "$DISTRO" in
     debian)
-      curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+      curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
       apt-get install -y nodejs
       ;;
     fedora|rhel)
-      curl -fsSL https://rpm.nodesource.com/setup_20.x | bash -
+      curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
       "${PKG_MGR}" install -y nodejs
       ;;
   esac
@@ -173,12 +175,12 @@ is_git_repo() {
 }
 
 get_git_version() {
-  # Try APP_DIR first, then fall back to wherever the script is running from
+  # The source the script runs from first, then the installed copy
   local repo=""
-  if is_git_repo "$APP_DIR"; then
-    repo="$APP_DIR"
-  elif [ -n "${SCRIPT_DIR:-}" ] && is_git_repo "$SCRIPT_DIR"; then
+  if [ -n "${SCRIPT_DIR:-}" ] && is_git_repo "$SCRIPT_DIR"; then
     repo="$SCRIPT_DIR"
+  elif is_git_repo "$APP_DIR"; then
+    repo="$APP_DIR"
   fi
   if [ -n "$repo" ]; then
     # Show short hash + first line of commit message, e.g. "abc1234 Fix CSP headers"
@@ -198,7 +200,7 @@ write_build_info() {
     remote=$(git -C "$src" remote get-url origin 2>/dev/null || true)
     branch=$(git -C "$src" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
   fi
-  node "${APP_DIR}/scripts/write-build-info.js" "$APP_DIR" "$DATA_DIR" "$commit" "$subject" "$remote" "$branch" \
+  as_service node "${APP_DIR}/scripts/write-build-info.js" "$APP_DIR" "$DATA_DIR" "$commit" "$subject" "$remote" "$branch" \
     || warn "Could not record build info (System page version check will be limited)"
 }
 
@@ -220,15 +222,14 @@ npm_install() {
     rm -rf "$APP_DIR/node_modules"
   fi
 
-  # Show output but suppress the noisy funding/audit lines
-  if ! npm install --omit=dev 2>&1 \
-      | grep -v "^npm warn" \
-      | grep -v "^npm notice" \
-      | grep -v "funding" \
-      | grep -v "looking for funding"; then
-    error "npm install failed -- check output above"
+  local npm_log; npm_log="$(mktemp)"
+  if ! npm install --omit=dev >"$npm_log" 2>&1; then
+    cat "$npm_log" >&2; rm -f "$npm_log"
+    error "npm install failed -- see output above"
     exit 1
   fi
+  grep -vE "^npm (warn|notice)|funding" "$npm_log" || true
+  rm -f "$npm_log"
 
   # Refresh within-range versions so security fixes are picked up (no lockfile)
   npm update --omit=dev >/dev/null 2>&1 || true
@@ -237,21 +238,29 @@ npm_install() {
 }
 
 # -- Permissions ---------------------------------------------------------------
+# Program files belong to root and are read-only to the service; only data/ belongs to the service.
+# Links are never followed: root must not be tricked into changing files outside the app.
 fix_permissions() {
-  chown -R "${SERVICE_USER}:${SERVICE_USER}" "$APP_DIR"
-  chmod 750 "$APP_DIR"
-  chmod 770 "$DATA_DIR"
-  if [ -f "${DATA_DIR}/battstat.db" ]; then
-    chmod 660 "${DATA_DIR}/battstat.db"
-    chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/battstat.db"
-  fi
-  if [ -f "${DATA_DIR}/.secret.key" ]; then
-    chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/.secret.key"
-    chmod 600 "${DATA_DIR}/.secret.key"
-  fi
-  if [ -d "${APP_DIR}/node_modules" ]; then
-    chmod 750 "${APP_DIR}/node_modules"
-  fi
+  find "$APP_DIR" -path "$DATA_DIR" -prune -o -exec chown -h "root:${SERVICE_USER}" {} +
+  find "$APP_DIR" -path "$DATA_DIR" -prune -o ! -type l -exec chmod g+rX,g-w,o-rwx {} +
+  mkdir -p "$DATA_DIR"
+  chown -Rh "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/"
+  chmod 770 "${DATA_DIR}/"
+  find "${DATA_DIR}/" -maxdepth 1 -type f -name 'battstat.db*' -exec chmod 660 {} +
+  find "${DATA_DIR}/" -maxdepth 1 -type f -name '.secret.key'  -exec chmod 600 {} +
+}
+
+# Run a program as the unprivileged service user, so nothing in data/ is ever opened or written by root
+as_service() { runuser -u "$SERVICE_USER" -- env DB_PATH="${DATA_DIR}/battstat.db" "$@"; }
+
+# Add a certificate to the list in System -> SSL. The key is only readable by root, so hand over a temporary copy.
+import_cert_as_service() {
+  local tmp rc=0; tmp="$(mktemp -d)"
+  cp "$1" "$tmp/c.pem"; cp "$2" "$tmp/k.pem"
+  chown -R "${SERVICE_USER}:${SERVICE_USER}" "$tmp"
+  as_service node "${APP_DIR}/scripts/import-cert.js" "$tmp/c.pem" "$tmp/k.pem" "$3" >/dev/null 2>&1 || rc=$?
+  rm -rf "${tmp:?}"
+  return "$rc"
 }
 
 # -- SSL management (UI-driven certificate install) ----------------------------
@@ -267,7 +276,7 @@ install_ssl_helper() {
   install -o root -g root -m 644 "${src}/scripts/ssl/battstat-ssl.path"    /etc/systemd/system/battstat-ssl.path
   mkdir -p /etc/battstat/ssl && chmod 755 /etc/battstat /etc/battstat/ssl
   [ -d /etc/battstat/ssl/active ] && chmod 755 /etc/battstat/ssl/active
-  mkdir -p "${DATA_DIR}/certs" && chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/certs" && chmod 750 "${DATA_DIR}/certs"
+  as_service mkdir -p "${DATA_DIR}/certs"
   systemctl daemon-reload
   systemctl enable --now battstat-ssl.path >/dev/null 2>&1 || warn "Could not enable battstat-ssl.path"
   success "SSL management helper installed"
@@ -281,8 +290,8 @@ migrate_nginx_ssl() {
   if grep -q '/etc/battstat/ssl/active/' "$conf"; then return 0; fi
 
   local crt key
-  crt="$(grep -m1 -E '^\s*ssl_certificate\s' "$conf" | awk '{print $2}' | tr -d ';')"
-  key="$(grep -m1 -E '^\s*ssl_certificate_key\s' "$conf" | awk '{print $2}' | tr -d ';')"
+  crt="$(grep -m1 -E '^\s*ssl_certificate\s' "$conf" | awk '{print $2}' | tr -d ';' || true)"
+  key="$(grep -m1 -E '^\s*ssl_certificate_key\s' "$conf" | awk '{print $2}' | tr -d ';' || true)"
   if [ ! -f "$crt" ] || [ ! -f "$key" ]; then warn "Could not find the current nginx certificate files -- skipping SSL migration"; return 0; fi
 
   info "Moving nginx certificate to the managed location..."
@@ -296,9 +305,8 @@ migrate_nginx_ssl() {
     systemctl reload nginx 2>/dev/null || true
     success "nginx now uses /etc/battstat/ssl/active/"
     # adopt the existing cert into the certificate list shown in the UI
-    DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/import-cert.js" "$crt" "$key" "Existing certificate" 2>/dev/null \
+    import_cert_as_service "$crt" "$key" "Existing certificate" \
       && success "Existing certificate added to the SSL list" || true
-    chown -R "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/certs" 2>/dev/null || true
   else
     warn "nginx test failed after migration -- restoring previous config"
     cp -p "$(ls -t ${conf}.bak-ssl-* | head -1)" "$conf"
@@ -306,28 +314,58 @@ migrate_nginx_ssl() {
   fi
 }
 
+# nginx rejects uploads over 1 MB by default, which blocked "Upload a backup". Add a dedicated location once.
+migrate_nginx_upload() {
+  local conf="" c tmp up
+  for c in /etc/nginx/sites-available/battstat /etc/nginx/conf.d/battstat.conf; do [ -f "$c" ] && conf="$c" && break; done
+  [ -n "$conf" ] || return 0
+  command -v nginx &>/dev/null || return 0
+  if grep -q '/api/system/db/upload' "$conf"; then return 0; fi
+  up="$(grep -m1 -oE 'proxy_pass +http://[^;]+' "$conf" | awk '{print $2}' || true)"
+  [ -n "$up" ] || return 0
+  nginx -t >/dev/null 2>&1 || { warn "nginx config has an existing problem -- not changing it"; return 0; }
+  tmp="$(mktemp)"; cp -p "$conf" "$tmp"
+  UP="$up" node -e '
+    const fs = require("fs"), f = process.argv[1], up = process.env.UP;
+    const block = ["    location = /api/system/db/upload {", "        client_max_body_size    1024m;", "        proxy_request_buffering off;", "        proxy_pass         " + up + ";",
+      "        proxy_http_version 1.1;", "        proxy_set_header   Host              $host;", "        proxy_set_header   X-Real-IP         $remote_addr;",
+      "        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;", "        proxy_set_header   X-Forwarded-Proto $scheme;", "        proxy_read_timeout 600s;", "    }", "", ""].join("\n");
+    const t = fs.readFileSync(f, "utf8");
+    fs.writeFileSync(f, t.replace(/^[ \t]*location \/ \{/m, (m) => block + m));
+  ' "$conf"
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx 2>/dev/null || true
+    success "nginx now accepts database backup uploads"
+  else
+    cp -p "$tmp" "$conf"
+    warn "Could not enable large uploads in nginx -- previous config kept"
+  fi
+  rm -f "$tmp"
+}
+
 # -- Systemd -------------------------------------------------------------------
 install_service() {
   info "Installing systemd service..."
   if [ -f "$SERVICE_FILE" ]; then
-    # Service file already exists -- preserve custom Environment= lines.
-    # Extract current non-default values for HOST, HTTPS, ALLOWED_ORIGIN, DB_PATH, PORT
-    local cur_host cur_https cur_origin cur_db cur_port
-    cur_host=$(grep   "^Environment=HOST="           "$SERVICE_FILE" | cut -d= -f3-)
-    cur_https=$(grep  "^Environment=HTTPS="          "$SERVICE_FILE" | cut -d= -f3-)
-    cur_origin=$(grep "^Environment=ALLOWED_ORIGIN=" "$SERVICE_FILE" | cut -d= -f3-)
-    cur_db=$(grep     "^Environment=DB_PATH="        "$SERVICE_FILE" | cut -d= -f3-)
-    cur_port=$(grep   "^Environment=PORT="           "$SERVICE_FILE" | cut -d= -f3-)
-
-    # Install fresh copy from repo
-    cp "${APP_DIR}/battstat.service" "$SERVICE_FILE"
-
-    # Re-apply preserved values if they were set
-    [ -n "$cur_host" ]   && sed -i "s|^Environment=HOST=.*|Environment=HOST=${cur_host}|"                   "$SERVICE_FILE"
-    [ -n "$cur_https" ]  && sed -i "s|^# Environment=HTTPS=true|Environment=HTTPS=${cur_https}|"            "$SERVICE_FILE"
-    [ -n "$cur_origin" ] && sed -i "s|^# Environment=ALLOWED_ORIGIN=.*|Environment=ALLOWED_ORIGIN=${cur_origin}|" "$SERVICE_FILE"
-    [ -n "$cur_db" ]     && sed -i "s|^Environment=DB_PATH=.*|Environment=DB_PATH=${cur_db}|"               "$SERVICE_FILE"
-    [ -n "$cur_port" ]   && sed -i "s|^Environment=PORT=.*|Environment=PORT=${cur_port}|"                   "$SERVICE_FILE"
+    # Keep every Environment= setting already in place (PORT, HTTPS, BATTSTAT_*, TZ, ...)
+    local old_file; old_file="$(mktemp)"
+    cp "$SERVICE_FILE" "$old_file"
+    node -e '
+      const fs = require("fs"), [oldF, newF, out] = process.argv.slice(1);
+      let txt = fs.readFileSync(newF, "utf8");
+      for (const line of fs.readFileSync(oldF, "utf8").split("\n")) {
+        const m = /^Environment="?([A-Za-z_][A-Za-z0-9_]*)=/.exec(line);
+        if (!m) continue;
+        const re = new RegExp("^(?:# ?)?Environment=\"?" + m[1] + "=.*$", "m");
+        const active = new RegExp("^Environment=\"?" + m[1] + "=.*$", "m");
+        const use = active.test(txt) ? active : re;
+        txt = use.test(txt) ? txt.replace(use, () => line) : txt.replace(/^\[Install\]/m, () => "# kept from the previous service file\n" + line + "\n\n[Install]");
+      }
+      // settings appended above must sit inside [Service]; [Install] directly follows it in this file
+      fs.writeFileSync(out, txt);
+    ' "$old_file" "${APP_DIR}/battstat.service" "${old_file}.new"
+    install -o root -g root -m 644 "${old_file}.new" "$SERVICE_FILE"
+    rm -f "$old_file" "${old_file}.new"
 
     info "Service file updated (custom environment settings preserved)"
   else
@@ -368,32 +406,44 @@ disable_service() {
 }
 
 # -- Backup --------------------------------------------------------------------
+# Prints ONLY the backup folder on stdout (callers capture it); messages go to stderr.
 backup_data() {
-  local label="${1:-manual}"
-  local ts dest
+  local label="${1:-manual}" ts dest
   ts=$(date +%Y%m%d_%H%M%S)
   dest="${BACKUP_DIR}/${ts}_${label}"
+  mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"
 
-  mkdir -p "$BACKUP_DIR"
-  chmod 700 "$BACKUP_DIR"
-
-  if [ -f "${DATA_DIR}/battstat.db" ]; then
-    info "Backing up database to ${dest}..."
-    mkdir -p "$dest"
-    cp "${DATA_DIR}/battstat.db" "${dest}/battstat.db"
-    # Credentials in the DB are encrypted -- the key must be backed up with it
-    if [ -f "${DATA_DIR}/.secret.key" ]; then
-      cp "${DATA_DIR}/.secret.key" "${dest}/secret.key"
-      chmod 600 "${dest}/secret.key"
-    fi
-    printf "version=%s\ntimestamp=%s\nlabel=%s\n" \
-      "$(get_git_version)" "$ts" "$label" > "${dest}/backup.info"
-    success "Database backed up to ${dest}/battstat.db"
-    echo "$dest"
-  else
-    warn "No database found at ${DATA_DIR}/battstat.db -- skipping backup"
-    echo ""
+  if [ ! -f "${DATA_DIR}/battstat.db" ]; then
+    warn "No database found at ${DATA_DIR}/battstat.db -- skipping backup" >&2
+    return 0
   fi
+  info "Backing up database to ${dest}..." >&2
+  mkdir -p "$dest"
+  # Recent changes live in a separate -wal file, so a plain copy of a running database can be incomplete
+  if ! command -v sqlite3 &>/dev/null || ! sqlite3 "${DATA_DIR}/battstat.db" ".timeout 15000" ".backup '${dest}/battstat.db'" >&2; then
+    rm -f "${dest}/battstat.db"
+    cp "${DATA_DIR}/battstat.db" "${dest}/battstat.db"
+    [ ! -f "${DATA_DIR}/battstat.db-wal" ] || cp "${DATA_DIR}/battstat.db-wal" "${dest}/battstat.db-wal"
+  fi
+  # Credentials in the DB are encrypted -- the key must be backed up with it
+  if [ -f "${DATA_DIR}/.secret.key" ]; then
+    cp "${DATA_DIR}/.secret.key" "${dest}/secret.key"
+    chmod 600 "${dest}/secret.key"
+  fi
+  printf "version=%s\ntimestamp=%s\nlabel=%s\n" "$(get_git_version)" "$ts" "$label" > "${dest}/backup.info"
+  success "Database backed up to ${dest}/battstat.db" >&2
+  echo "$dest"
+}
+
+# Put a backup back. The service must be stopped. Leftover -wal/-shm files belong to the replaced
+# database and would corrupt the restored one, so they are removed first.
+restore_backup() {
+  local src="$1"
+  rm -f "${DATA_DIR}/battstat.db-wal" "${DATA_DIR}/battstat.db-shm"
+  cp "${src}/battstat.db" "${DATA_DIR}/battstat.db"
+  [ ! -f "${src}/battstat.db-wal" ] || cp "${src}/battstat.db-wal" "${DATA_DIR}/battstat.db-wal"
+  [ ! -f "${src}/secret.key" ] || cp "${src}/secret.key" "${DATA_DIR}/.secret.key"
+  fix_permissions
 }
 
 list_backups() {
@@ -414,26 +464,13 @@ list_backups() {
 
 # Keep only the most recent N backups, delete the rest.
 prune_old_backups() {
-  local keep="${1:-2}"
-  [ -d "$BACKUP_DIR" ] || return
-  # List subdirectories sorted oldest-first, skip the final-uninstall dir
-  local all_backups
-  all_backups=$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d \
-    ! -name 'final_uninstall' | sort)
-  local total
-  total=$(echo "$all_backups" | grep -c . 2>/dev/null || echo 0)
-  if [ "$total" -le "$keep" ]; then
-    return
-  fi
-  local to_delete
-  to_delete=$(echo "$all_backups" | head -n $(( total - keep )))
-  local count=0
-  while IFS= read -r dir; do
-    [ -z "$dir" ] && continue
-    rm -rf "$dir"
-    count=$(( count + 1 ))
-  done <<< "$to_delete"
-  [ "$count" -gt 0 ] && info "Pruned ${count} old backup(s), kept ${keep} most recent"
+  local keep="${1:-2}" dirs=() i
+  [ -d "$BACKUP_DIR" ] || return 0
+  mapfile -t dirs < <(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d ! -name 'final_uninstall' | sort)
+  local drop=$(( ${#dirs[@]} - keep ))
+  [ "$drop" -gt 0 ] || return 0
+  for (( i = 0; i < drop; i++ )); do rm -rf "${dirs[$i]:?}"; done
+  info "Pruned ${drop} old backup(s), kept ${keep} most recent"
 }
 
 # -- nginx reverse proxy setup -------------------------------------------------
@@ -515,6 +552,19 @@ server {
     ssl_ciphers         HIGH:!aNULL:!MD5;
     ssl_session_cache   shared:SSL:10m;
     ssl_session_timeout 10m;
+
+    # Database backups uploaded in System -> Database (streamed, not buffered; only administrators get past the app)
+    location = /api/system/db/upload {
+        client_max_body_size    1024m;
+        proxy_request_buffering off;
+        proxy_pass         http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              \$host;
+        proxy_set_header   X-Real-IP         \$remote_addr;
+        proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 600s;
+    }
 
     # Proxy to BattStat
     location / {

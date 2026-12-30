@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.21.4**
+**Current version: 1.22.0**
 
 ---
 
@@ -61,7 +61,7 @@ Everything below is made-up demo data.
 ## Requirements
 
 - Linux (Ubuntu 20.04+ / Debian 11+ / Fedora 37+ / RHEL 8+)
-- Node.js 18+
+- Node.js 20+
 - Network access to UPS devices on UDP 161
 - UPS NMC with SNMP enabled (SNMPv3 recommended, v2c/v1 supported)
 - For LDAP/AD: service account with read access to your directory
@@ -322,6 +322,33 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 
 ## Changelog
 
+### 1.22.0
+Full bug and security review.
+
+**Security**
+- Disabling a user, changing their role or resetting their password now takes effect immediately; before, existing sign-ins kept their old access until they expired. Active Directory is checked hourly (was daily): accounts disabled in AD or removed from every mapped group are signed out.
+- Session tokens are stored only as hashes and are no longer shown to administrators, so a copied database or backup contains no usable logins. Nobody is signed out by the upgrade.
+- A site can't be deleted while a role is limited to only that site (the role would have gained access to every site).
+- Saved SMTP and LDAP passwords are never sent to a different server or account: changing either requires typing the password again.
+- New option to require encryption and verify the mail server's certificate (off by default; many internal relays use self-signed certificates).
+- Program files in `/opt/battstat` are owned by root and read-only to the service; the upgrade scripts no longer open or change service-owned files as root.
+- Sign-in takes the same time for unknown usernames, writes from other websites are refused, device addresses are validated, roles are listed only to administrators, and `create-admin.js` no longer shows the password as it is typed.
+- The installer uses Node.js 24 LTS (20 is end-of-life) and Node.js 20 is the minimum.
+
+**Fixes**
+- Saving SNMP settings with the passphrases left blank erased them and silently stopped all polling. Blank now keeps the current passphrase.
+- `upgrade.sh` never actually restored the database when an upgrade failed, and could leave the service stopped. It now recovers from any failed step and says clearly what happened.
+- Pre-upgrade backups could miss the most recent changes because the database was copied while in use.
+- Upgrades dropped custom `BATTSTAT_*` and other settings from the service file, and failed on installs without HTTPS.
+- Uploading a backup larger than 1 MB was blocked by nginx (fixed automatically by the upgrade).
+- Restoring a database without its `.secret.key` no longer breaks the app; the passwords just need to be entered again.
+- The last active local administrator can't be deleted, disabled or demoted.
+
+**Faster**
+- Devices are polled 8 at a time, so devices that don't answer no longer delay the rest. In a simulation with 95 devices, 11 of them silent, a full cycle went from 116 s to 22 s.
+- Page loads and housekeeping no longer scan the whole poll history. The audit log keeps one year.
+- Migrations 27 and 28.
+
 ### 1.21.4
 - Removed the **Device not polling** alert option. It could never fire, and **Device offline** already covers devices that stop answering. The old database columns are left in place, unused, so no migration is needed.
 
@@ -452,7 +479,7 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 - Migration 18: `devices.battery_installed_source` (`snmp` / `manual`). Existing dates are marked manual.
 
 ### 1.8.8
-- Added a system dependency check to `install.sh` and `upgrade.sh`, run on every install/upgrade. It installs anything missing (git, curl, rsync, openssl, sqlite3 CLI) and verifies Node 18+ and npm before continuing.
+- Added a system dependency check to `install.sh` and `upgrade.sh`, run on every install/upgrade. It installs anything missing (git, curl, rsync, openssl, sqlite3 CLI) and verifies Node.js 20+ and npm before continuing.
 
 ### 1.8.7
 - Fix: upgrade failed with `NODE_MODULE_VERSION` mismatch after an OS/Node upgrade. `upgrade.sh`/`install.sh` now detect a Node ABI change, rebuild `node_modules` from scratch, and run `npm update` so security fixes within semver ranges are applied.

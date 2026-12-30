@@ -7,7 +7,9 @@ function createTransport(cfg) {
     port:   cfg.smtp_port || 587,
     secure: !!cfg.smtp_secure,
     auth:   cfg.smtp_user ? { user: cfg.smtp_user, pass: cfg.smtp_pass } : undefined,
-    tls:    { rejectUnauthorized: false },
+    // Verification is opt-in: many internal relays use self-signed certificates
+    tls:    { rejectUnauthorized: !!cfg.smtp_tls_verify },
+    requireTLS: !!cfg.smtp_tls_verify && !cfg.smtp_secure,   // never fall back to plain text
   });
 }
 

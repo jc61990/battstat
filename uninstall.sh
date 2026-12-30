@@ -93,7 +93,9 @@ else
     success "Data preserved at: ${SAVE_DEST}"
     echo ""
     info "To restore after reinstalling:"
-    echo "  sudo cp ${SAVE_DEST}/battstat.db ${DATA_DIR}/"
+    echo "  sudo systemctl stop battstat"
+    echo "  sudo cp -r ${SAVE_DEST}/. ${DATA_DIR}/      # includes .secret.key, needed to read saved passwords"
+    echo "  sudo chown -R ${SERVICE_USER}:${SERVICE_USER} ${DATA_DIR} && sudo systemctl start battstat"
   else
     info "No data directory found -- nothing to preserve"
   fi

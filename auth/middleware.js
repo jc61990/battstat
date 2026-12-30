@@ -29,15 +29,4 @@ function requirePerm(perm) {
   }];
 }
 
-function optionalAuth(req, res, next) {
-  const token = getTokenFromRequest(req);
-  if (token) {
-    const session = db.getSession(token);
-    req.session   = session || null;
-  } else {
-    req.session = null;
-  }
-  next();
-}
-
-module.exports = { requireAuth, requirePerm, optionalAuth, getTokenFromRequest };
+module.exports = { requireAuth, requirePerm, getTokenFromRequest };

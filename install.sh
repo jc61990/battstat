@@ -40,8 +40,8 @@ mkdir -p "$DATA_DIR"
 ensure_dependencies
 ensure_build_tools
 npm_install
-write_build_info "${SCRIPT_DIR:-}"
 fix_permissions
+write_build_info "${SCRIPT_DIR:-}"
 install_service
 
 # -- Optional nginx reverse proxy setup ----------------------------------------
@@ -55,6 +55,10 @@ if [[ "$NGINX_ANSWER" =~ ^[Yy]$ ]]; then
   echo ""
   read -r -p "Hostname (e.g. battstat.company.com): " NGINX_HOSTNAME
   NGINX_HOSTNAME="${NGINX_HOSTNAME// /}"  # strip spaces
+  while [ -n "$NGINX_HOSTNAME" ] && ! [[ "$NGINX_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]]; do
+    warn "That is not a valid hostname (letters, numbers, dots and dashes only)"
+    read -r -p "Hostname (blank to skip): " NGINX_HOSTNAME
+  done
   if [ -z "$NGINX_HOSTNAME" ]; then
     warn "No hostname entered -- skipping nginx setup"
     SETUP_NGINX=0
@@ -68,9 +72,8 @@ fi
 if [ "$SETUP_NGINX" -eq 1 ]; then
   install_ssl_helper "$APP_DIR"
   if [ -n "${SELF_SIGNED_CRT:-}" ]; then
-    DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/import-cert.js" "$SELF_SIGNED_CRT" "$SELF_SIGNED_KEY" "Self-signed (installer)" >/dev/null 2>&1 || true
+    import_cert_as_service "$SELF_SIGNED_CRT" "$SELF_SIGNED_KEY" "Self-signed (installer)" || true
   fi
-  fix_permissions
 fi
 
 if start_service; then
@@ -82,7 +85,7 @@ if start_service; then
     echo ""
     warn "Self-signed cert: your browser will show a security warning."
     echo "  Accept it, or install the cert in your browser/OS trust store:"
-    echo "  /etc/ssl/certs/${NGINX_HOSTNAME}.crt"
+    echo "  /etc/ssl/battstat/${NGINX_HOSTNAME}.crt"
     echo "  To use your own certificate: Admin -> System -> SSL Certificate."
   else
     print_dashboard_url
@@ -90,7 +93,7 @@ if start_service; then
 
   print_useful_commands
 
-  USER_COUNT=$(DB_PATH="${DATA_DIR}/battstat.db" \
+  USER_COUNT=$(as_service \
     node -e "try{const d=require('${APP_DIR}/db');process.stdout.write(String(d.getUsers().length))}catch(e){process.stdout.write('0')}" \
     2>/dev/null || echo "0")
 
@@ -98,8 +101,7 @@ if start_service; then
     echo ""
     info "No users found -- creating the initial admin account..."
     echo ""
-    DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/create-admin.js"
-    fix_permissions
+    as_service node "${APP_DIR}/scripts/create-admin.js"
   else
     echo ""
     info "${USER_COUNT} existing user(s) found -- skipping admin creation."

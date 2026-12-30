@@ -630,6 +630,17 @@ async function classifyNoReply(device, snmpError) {
 
 // ── Poll cycle ────────────────────────────────────────────────────────────────
 
+const POLL_CONCURRENCY = 8;
+
+function storePoll(device, data) {
+  savePollResult(device.id, data);
+  saveNmcInfo(device.id, data.nmc);
+  if (!data.reachable) return;
+  const part = data.model_snmp && lookupPartNumber(data.model_snmp);
+  if (part) autoFillPartNumber(device.id, part);
+  if (data.battery_installed_snmp) autoFillBatteryInstalled(device.id, data.battery_installed_snmp, !!data.battery_installed_override);
+}
+
 async function runPollCycle() {
   if (isPolling) return;
   isPolling = true;
@@ -639,19 +650,17 @@ async function runPollCycle() {
     const devices = getDevices();
     if (!devices.length) return;
     const results = [];
-    for (const device of devices) {
-      const data = await pollDevice(device, cfg);
-      savePollResult(device.id, data);
-      saveNmcInfo(device.id, data.nmc);
-      if (data.reachable && data.model_snmp) {
-        const part = lookupPartNumber(data.model_snmp);
-        if (part) autoFillPartNumber(device.id, part);
+    // Several devices at a time: one that doesn't answer (10 s or more of timeouts) no longer holds up the rest
+    const queue = devices.slice();
+    await Promise.all(Array.from({ length: Math.min(POLL_CONCURRENCY, queue.length) }, async () => {
+      for (let device; (device = queue.shift());) {
+        try {
+          const data = await pollDevice(device, cfg);
+          storePoll(device, data);
+          results.push({ device_id: device.id, device_name: device.name, ...data });
+        } catch (e) { console.error(`[poller] ${device.name}: ${e.message}`); }   // one bad device must not stop the cycle
       }
-      if (data.reachable && data.battery_installed_snmp) {
-        autoFillBatteryInstalled(device.id, data.battery_installed_snmp, !!data.battery_installed_override);
-      }
-      results.push({ device_id: device.id, device_name: device.name, ...data });
-    }
+    }));
     broadcast('poll_complete', results);
     pruneOldPolls(30);
     runAlertCheck(results).catch(e => console.error('[alerter]', e.message));
@@ -683,15 +692,7 @@ function pollSingleDevice(deviceId) {
   const cfg = getSnmpConfig();
   if (!cfg || !cfg.security_name) return Promise.reject(new Error('SNMP not configured'));
   return pollDevice(device, cfg).then(data => {
-    savePollResult(device.id, data);
-    saveNmcInfo(device.id, data.nmc);
-    if (data.reachable && data.model_snmp) {
-      const part = lookupPartNumber(data.model_snmp);
-      if (part) autoFillPartNumber(device.id, part);
-    }
-    if (data.reachable && data.battery_installed_snmp) {
-      autoFillBatteryInstalled(device.id, data.battery_installed_snmp, !!data.battery_installed_override);
-    }
+    storePoll(device, data);
     broadcast('poll_complete', [{ device_id: device.id, device_name: device.name, ...data }]);
     return data;
   });

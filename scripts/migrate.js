@@ -342,6 +342,18 @@ apply(26, 'devices_last_seen', (db) => {
   db.exec('UPDATE devices SET last_seen=(SELECT MAX(polled_at) FROM poll_results p WHERE p.device_id=devices.id AND p.reachable=1)');
 });
 
+apply(27, 'hash_session_tokens_and_poll_index', (db) => {
+  const h = (t) => require('crypto').createHash('sha256').update(t).digest('hex');
+  const upd = db.prepare('UPDATE sessions SET token=? WHERE id=?');
+  for (const s of db.prepare('SELECT id,token FROM sessions').all()) upd.run(h(s.token), s.id);   // nobody is signed out
+  db.exec('CREATE INDEX IF NOT EXISTS idx_poll_time ON poll_results(polled_at)');
+});
+
+apply(28, 'smtp_tls_verify', (db) => {
+  const cols = db.prepare('PRAGMA table_info(alert_config)').all().map(c => c.name);
+  if (!cols.includes('smtp_tls_verify')) db.exec('ALTER TABLE alert_config ADD COLUMN smtp_tls_verify INTEGER NOT NULL DEFAULT 0');
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

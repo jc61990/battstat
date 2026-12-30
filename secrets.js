@@ -8,7 +8,7 @@ const fs     = require('fs');
 const path   = require('path');
 
 const PREFIX = 'enc:v1:';
-let _key = null;
+let _key = null, _warned = false;
 
 function keyPath() {
   const dbPath = process.env.DB_PATH || path.join(__dirname, 'data', 'battstat.db');
@@ -50,10 +50,16 @@ function encrypt(plain) {
 // Legacy plaintext values pass through unchanged.
 function decrypt(v) {
   if (!isEncrypted(v)) return v;
-  const [iv, tag, ct] = v.slice(PREFIX.length).split('.').map(s => Buffer.from(s, 'base64'));
-  const d = crypto.createDecipheriv('aes-256-gcm', loadKey(), iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+  try {
+    const [iv, tag, ct] = v.slice(PREFIX.length).split('.').map(s => Buffer.from(s, 'base64'));
+    const d = crypto.createDecipheriv('aes-256-gcm', loadKey(), iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+  } catch (e) {
+    // Wrong key (database restored without its .secret.key): treat as "not set" so the app still runs and it can be re-entered
+    if (!_warned) { _warned = true; console.error('[secrets] stored credentials cannot be decrypted with this .secret.key; re-enter the SNMP, LDAP and SMTP passwords'); }
+    return '';
+  }
 }
 
 module.exports = { encrypt, decrypt, isEncrypted };

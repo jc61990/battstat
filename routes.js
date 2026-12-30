@@ -24,6 +24,8 @@ function visibleDevice(req, id) {
   return d && canSeeSite(req, d.site_id) ? d : null;
 }
 
+const validHost = (v) => !!require('net').isIP(v) || /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/.test(v);
+
 router.get('/sites', requireAuth, (req, res) => {
   const allowed = getAllowedSites(req.session);
   const sites = db.getSites();
@@ -50,6 +52,8 @@ router.put('/sites/:id',  requirePerm('can_manage_sites'), (req, res) => {
 });
 router.delete('/sites/:id', requirePerm('can_manage_sites'), (req, res) => {
   if (!db.getSite(req.params.id)) return err(res, 'Site not found', 404);
+  const only = db.rolesOnlyOnSite(req.params.id);
+  if (only.length) return err(res, `Role ${only.join(', ')} is limited to only this site and would gain access to every site. Change the role first.`);
   try {
     db.deleteSite(req.params.id);
     db.auditLog(req.session.username, req.ip, 'DELETE_SITE', req.params.id, '', true);
@@ -81,6 +85,8 @@ router.get('/devices/:id', requireAuth, (req, res) => {
 router.post('/devices',     requirePerm('can_edit_devices'), (req, res) => {
   const { site_id, name, ip } = req.body;
   if (!site_id || !name?.trim() || !ip?.trim()) return err(res, 'site_id, name and ip are required');
+  if (!validHost(ip.trim())) return err(res, 'IP address or hostname is not valid');
+  req.body.ip = ip.trim();
   if (!db.getSite(site_id) || !canSeeSite(req, site_id)) return err(res, 'Site not found', 404);
   try {
     const d = db.createDevice(req.body);
@@ -94,6 +100,8 @@ router.post('/devices',     requirePerm('can_edit_devices'), (req, res) => {
 router.put('/devices/:id',  requirePerm('can_edit_devices'), (req, res) => {
   const { site_id, name, ip } = req.body;
   if (!site_id || !name?.trim() || !ip?.trim()) return err(res, 'site_id, name and ip are required');
+  if (!validHost(ip.trim())) return err(res, 'IP address or hostname is not valid');
+  req.body.ip = ip.trim();
   if (!visibleDevice(req, req.params.id)) return err(res, 'Device not found', 404);
   if (!db.getSite(site_id) || !canSeeSite(req, site_id)) return err(res, 'Site not found', 404);
   try {
@@ -283,7 +291,11 @@ router.get('/alert/config', requirePerm('can_manage_snmp'), (req, res) => {
 
 router.post('/alert/config', requirePerm('can_manage_snmp'), async (req, res) => {
   try {
-    const saved = db.saveAlertConfig(req.body);
+    const b = req.body || {}, cur = db.getAlertConfig();
+    // never send the stored password to a mail server or account it was not saved for
+    if (cur.smtp_pass && b.smtp_user && (!b.smtp_pass || b.smtp_pass === '********') && ((b.smtp_host || '') !== cur.smtp_host || b.smtp_user !== cur.smtp_user))
+      return err(res, 'Enter the SMTP password again when changing the mail server or username');
+    const saved = db.saveAlertConfig(b);
     db.auditLog(req.session.username, req.ip, 'UPDATE_ALERT_CONFIG', 'alert', '', true);
     ok(res, alertCfgView(saved));
   } catch (e) { err(res, e.message); }

@@ -258,6 +258,8 @@ function verifyPassword(password, salt, hash) {
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
+// Only a hash of each session token is stored, so a copied database or backup contains no usable logins
+const tokenHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 function generateToken() {
   return crypto.randomBytes(32).toString('hex');
 }
@@ -274,6 +276,12 @@ module.exports = {
   updateSite(id, name, location) {
     db.prepare('UPDATE sites SET name=?,location=? WHERE id=?').run(name, location||'', id);
     return this.getSite(id);
+  },
+  // Roles limited to this site alone. A role with no sites listed sees everything, so deleting
+  // a role's last site would silently open all sites to it.
+  rolesOnlyOnSite(id) {
+    return db.prepare(`SELECT r.name FROM roles r JOIN site_role_access a ON a.role_id=r.id
+      WHERE r.can_manage_sites=0 GROUP BY r.id HAVING COUNT(*)=1 AND MAX(a.site_id)=?`).all(Number(id)).map(r => r.name);
   },
   deleteSite(id) { return db.prepare('DELETE FROM sites WHERE id=?').run(id); },
 
@@ -321,7 +329,7 @@ module.exports = {
     return db.prepare('SELECT * FROM poll_results WHERE device_id=? ORDER BY polled_at DESC LIMIT 1').get(deviceId);
   },
   getLatestPollAll() {
-    return db.prepare('SELECT pr.* FROM poll_results pr INNER JOIN (SELECT device_id,MAX(polled_at) AS max_at FROM poll_results GROUP BY device_id) l ON pr.device_id=l.device_id AND pr.polled_at=l.max_at').all();
+    return db.prepare('SELECT p.* FROM devices d JOIN poll_results p ON p.id=(SELECT id FROM poll_results WHERE device_id=d.id ORDER BY polled_at DESC LIMIT 1)').all();
   },
   getPollHistory(deviceId, limit=288) {
     return db.prepare('SELECT * FROM poll_results WHERE device_id=? ORDER BY polled_at DESC LIMIT ?').all(deviceId, limit);
@@ -336,8 +344,13 @@ module.exports = {
     return r;
   },
   saveSnmpConfig(cfg) {
+    const cur = db.prepare('SELECT auth_key,priv_key FROM snmp_config WHERE id=1').get() || {};
+    // The browser never receives the passphrases, so blank (or the mask) means "keep the current one"
+    const keep = (v, old) => (v && v !== '********') ? secrets.encrypt(v) : (old || '');
+    const num = (v, def, lo, hi) => { const n = parseInt(v); return Math.min(hi, Math.max(lo, Number.isNaN(n) ? def : n)); };
     db.prepare('UPDATE snmp_config SET security_name=?,auth_protocol=?,auth_key=?,priv_protocol=?,priv_key=?,security_level=?,port=?,timeout_ms=?,retries=?,poll_interval_s=?,community=? WHERE id=1')
-      .run(cfg.security_name||'',cfg.auth_protocol||'SHA',secrets.encrypt(cfg.auth_key||''),cfg.priv_protocol||'AES',secrets.encrypt(cfg.priv_key||''),cfg.security_level||'authPriv',cfg.port||161,cfg.timeout_ms||5000,cfg.retries??1,cfg.poll_interval_s||60,secrets.encrypt(cfg.community||'public'));
+      .run(cfg.security_name||'', cfg.auth_protocol||'SHA', keep(cfg.auth_key, cur.auth_key), cfg.priv_protocol||'AES', keep(cfg.priv_key, cur.priv_key), cfg.security_level||'authPriv',
+        num(cfg.port,161,1,65535), num(cfg.timeout_ms,5000,500,60000), num(cfg.retries,1,0,5), num(cfg.poll_interval_s,60,15,86400), secrets.encrypt(cfg.community||'public'));
     return this.getSnmpConfig();
   },
 
@@ -387,10 +400,16 @@ module.exports = {
     db.prepare(`UPDATE local_users SET ${cols.join(',')} WHERE id=?`).run(...vals);
     return this.getUser(id);
   },
+  // Would this change leave no active local administrator?
+  isLastLocalAdmin(id) {
+    const rows = db.prepare('SELECT u.id FROM local_users u JOIN roles r ON r.id=u.role_id WHERE u.is_active=1 AND r.can_manage_users=1').all();
+    return rows.length === 1 && rows[0].id === Number(id);
+  },
   deleteUser(id) { return db.prepare('DELETE FROM local_users WHERE id=?').run(id); },
   verifyLocalUser(username, password) {
     const user = this.getUserByUsername(username);
-    if (!user) return null;
+    // Same work for unknown usernames, so response time doesn't reveal which local accounts exist
+    if (!user) { hashPassword(password, 'no-such-user'); return null; }
     if (!verifyPassword(password, user.password_salt, user.password_hash)) return null;
     db.prepare('UPDATE local_users SET last_login=unixepoch() WHERE id=?').run(user.id);
     return user;
@@ -425,28 +444,27 @@ module.exports = {
     const ttlSecs   = (data.session_ttl_h || 8) * 3600;
     const expiresAt = Math.floor(Date.now()/1000) + ttlSecs;
     db.prepare('INSERT INTO sessions (token,user_id,user_type,username,display_name,role_id,persistent,expires_at,ip_address,user_agent) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .run(token,data.user_id,data.user_type||'local',data.username,data.display_name||data.username,data.role_id,data.persistent?1:0,expiresAt,data.ip||'',data.ua||'');
+      .run(tokenHash(token),data.user_id,data.user_type||'local',data.username,data.display_name||data.username,data.role_id,data.persistent?1:0,expiresAt,data.ip||'',data.ua||'');
     return { token, expiresAt };
   },
   getSession(token) {
-    const s = db.prepare('SELECT s.*,r.name as role_name,r.can_view,r.can_edit_devices,r.can_manage_sites,r.can_manage_users,r.can_manage_snmp,r.can_poll FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.token=? AND s.expires_at>unixepoch()').get(token);
-    if (s) db.prepare('UPDATE sessions SET last_seen=unixepoch() WHERE token=?').run(token);
+    const s = db.prepare('SELECT s.*,r.name as role_name,r.can_view,r.can_edit_devices,r.can_manage_sites,r.can_manage_users,r.can_manage_snmp,r.can_poll FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.token=? AND s.expires_at>unixepoch()').get(tokenHash(token));
+    if (s) db.prepare('UPDATE sessions SET last_seen=unixepoch() WHERE id=?').run(s.id);
     return s || null;
   },
   // Same as getSession but does not count as activity (used for background live updates)
   peekSession(token) {
-    return db.prepare('SELECT s.user_id,s.user_type,s.role_id FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.token=? AND s.expires_at>unixepoch()').get(token) || null;
+    return db.prepare('SELECT s.user_id,s.user_type,s.role_id FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.token=? AND s.expires_at>unixepoch()').get(tokenHash(token)) || null;
   },
-  renewSession(token, ttlSecs) {
-    db.prepare('UPDATE sessions SET expires_at=unixepoch()+? WHERE token=?').run(ttlSecs, token);
-  },
-  deleteSession(token) { return db.prepare('DELETE FROM sessions WHERE token=?').run(token); },
+  deleteSession(token) { return db.prepare('DELETE FROM sessions WHERE token=?').run(tokenHash(token)); },
+  deleteSessionById(id) { return db.prepare('DELETE FROM sessions WHERE id=?').run(id); },
+  setSessionsRole(userId, userType, roleId) { db.prepare('UPDATE sessions SET role_id=? WHERE user_id=? AND user_type=?').run(roleId, String(userId), userType); },
   deleteUserSessions(userId, userType) {
     return db.prepare('DELETE FROM sessions WHERE user_id=? AND user_type=?').run(userId, userType||'local');
   },
   pruneExpiredSessions() { return db.prepare('DELETE FROM sessions WHERE expires_at<=unixepoch()').run(); },
   getActiveSessions() {
-    return db.prepare('SELECT s.*,r.name as role_name FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.expires_at>unixepoch() ORDER BY s.last_seen DESC').all();
+    return db.prepare('SELECT s.id,s.user_id,s.user_type,s.username,s.display_name,s.role_id,s.persistent,s.expires_at,s.created_at,s.last_seen,s.ip_address,s.user_agent,r.name as role_name FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.expires_at>unixepoch() ORDER BY s.last_seen DESC').all();
   },
 
   // Called by poller when auto-detection finds a working SNMP version.
@@ -466,18 +484,6 @@ module.exports = {
   setDiscoveredSnmpAuth(deviceId, authProtocol, privProtocol) {
     db.prepare("UPDATE devices SET auth_protocol=?, priv_protocol=?, updated_at=unixepoch() WHERE id=? AND auth_protocol IS NULL")
       .run(authProtocol, privProtocol, deviceId);
-  },
-
-  // Clear a device's discovered auth override so it re-probes on next poll
-  resetSnmpAuth(deviceId) {
-    db.prepare("UPDATE devices SET auth_protocol=NULL, priv_protocol=NULL, updated_at=unixepoch() WHERE id=?")
-      .run(deviceId);
-  },
-
-  // Reset a device back to auto-detect (called if device stops responding).
-  resetSnmpVersionToAuto(deviceId) {
-    db.prepare("UPDATE devices SET snmp_version='auto' WHERE id=? AND snmp_version NOT IN ('v3','v2c','v1')")
-      .run(deviceId);
   },
 
   // Auto-fill the part_number field if blank and we have a known model match.
@@ -586,6 +592,14 @@ module.exports = {
         role_id=COALESCE(?, role_id)
       WHERE username=?`).run(d.display_name || '', d.display_name || '', d.email || '', d.email || '', d.role_id || null, username);
   },
+  // Directory says this account is disabled or no longer in a mapped group: apply it now, not at next login
+  applyLdapAccess(username, { role_id, disabled }) {
+    if (disabled) db.prepare("UPDATE ldap_users SET role_id=NULL, email='' WHERE username=?").run(username);
+    else db.prepare('UPDATE ldap_users SET role_id=? WHERE username=?').run(role_id || null, username);
+    if (disabled || !role_id) return db.prepare("DELETE FROM sessions WHERE user_type='ldap' AND username=? COLLATE NOCASE").run(username).changes;
+    db.prepare("UPDATE sessions SET role_id=? WHERE user_type='ldap' AND username=? COLLATE NOCASE").run(role_id, username);
+    return 0;
+  },
   addLdapUserManually(username, email) {
     db.prepare("INSERT OR IGNORE INTO ldap_users (username,display_name,email) VALUES (?,?,?)").run(username, username, email || '');
   },
@@ -629,7 +643,7 @@ module.exports = {
       },
       oldest_poll: (one('SELECT MIN(polled_at) t FROM poll_results') || {}).t ?? null,
       last_poll: (one('SELECT MAX(polled_at) t FROM poll_results') || {}).t ?? null,
-      devices_reachable: (one('SELECT COUNT(*) c FROM poll_results p WHERE reachable=1 AND polled_at=(SELECT MAX(polled_at) FROM poll_results WHERE device_id=p.device_id) AND polled_at > unixepoch()-900') || {}).c ?? null,
+      devices_reachable: (one('SELECT COUNT(*) c FROM devices WHERE last_seen > unixepoch()-900') || {}).c ?? null,
     };
   },
   savePingStatus(deviceId, ok, rtt) {
@@ -664,7 +678,7 @@ module.exports = {
   },
   saveAlertConfig(cfg) {
     const { parseDays, TIME_RE } = require('./schedule');
-    const cur  = db.prepare('SELECT reminder_mode,reminder_days,reminder_time,reminder_sched_at FROM alert_config WHERE id=1').get();
+    const cur  = db.prepare('SELECT reminder_mode,reminder_days,reminder_time,reminder_sched_at,smtp_tls_verify FROM alert_config WHERE id=1').get();
     const mode = cfg.reminder_mode === undefined ? cur.reminder_mode : (cfg.reminder_mode === 'schedule' ? 'schedule' : 'interval');
     const days = cfg.reminder_days === undefined ? cur.reminder_days : parseDays(cfg.reminder_days).join(',');
     const time = cfg.reminder_time === undefined ? cur.reminder_time : String(cfg.reminder_time);
@@ -678,7 +692,7 @@ module.exports = {
       alert_self_test_fail=?,alert_not_charging=?,alert_battery_age=?,battery_age_years=?,battery_warn_days=?,
       alert_recovery=?,alert_high_load=?,high_load_threshold=?,
       alert_high_temp=?,high_temp_threshold=?,
-      reminder_mode=?,reminder_days=?,reminder_time=?,reminder_sched_at=?
+      reminder_mode=?,reminder_days=?,reminder_time=?,reminder_sched_at=?,smtp_tls_verify=?
       WHERE id=1`).run(
       cfg.enabled?1:0, cfg.smtp_host||'', cfg.smtp_port||587, cfg.smtp_secure?1:0,
       cfg.smtp_user||'',
@@ -691,7 +705,8 @@ module.exports = {
       Math.min(365, Math.max(1, parseInt(cfg.battery_warn_days)||60)),
       cfg.alert_recovery?1:0, cfg.alert_high_load?1:0, parseInt(cfg.high_load_threshold)||80,
       cfg.alert_high_temp?1:0, parseInt(cfg.high_temp_threshold)||35,
-      mode, days, time, schedAt
+      mode, days, time, schedAt,
+      cfg.smtp_tls_verify === undefined ? cur.smtp_tls_verify : (cfg.smtp_tls_verify ? 1 : 0)
     );
     return this.getAlertConfig();
   },
@@ -731,8 +746,9 @@ module.exports = {
   },
 
   auditLog(username, ip, action, target, detail, success=true) {
-    return db.prepare('INSERT INTO audit_log (username,ip,action,target,detail,success) VALUES (?,?,?,?,?,?)').run(username||'',ip||'',action,target||'',detail||'',success?1:0);
+    return db.prepare('INSERT INTO audit_log (username,ip,action,target,detail,success) VALUES (?,?,?,?,?,?)').run(String(username||'').slice(0,128),ip||'',action,String(target||'').slice(0,300),String(detail||'').slice(0,500),success?1:0);
   },
+  pruneAuditLog(days=365) { return db.prepare('DELETE FROM audit_log WHERE ts<unixepoch()-?').run(days*86400); },
   getAuditLog(limit=200) {
     return db.prepare('SELECT * FROM audit_log ORDER BY ts DESC LIMIT ?').all(limit);
   },

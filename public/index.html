@@ -432,9 +432,9 @@ tr.clickable:hover td{background:var(--bg3)}
             <div class="form-row"><label>Security name (username)</label><input type="text" id="cfg-user" placeholder="snmpv3user" autocomplete="off"></div>
             <div class="form-row"><label>Security level</label><select id="cfg-level"><option value="authPriv">authPriv (recommended)</option><option value="authNoPriv">authNoPriv</option><option value="noAuthNoPriv">noAuthNoPriv</option></select></div>
             <div class="form-row"><label>Auth protocol</label><select id="cfg-auth-proto"><option value="SHA">SHA-1</option><option value="SHA256">SHA-256</option><option value="SHA512">SHA-512</option></select></div>
-            <div class="form-row"><label>Auth passphrase</label><input type="password" id="cfg-auth-key" placeholder="min 8 chars" autocomplete="new-password"></div>
+            <div class="form-row"><label>Auth passphrase</label><input type="password" id="cfg-auth-key" placeholder="Leave blank to keep current" autocomplete="new-password"></div>
             <div class="form-row"><label>Privacy protocol</label><select id="cfg-priv-proto"><option value="AES">AES-128</option><option value="AES256">AES-256</option></select></div>
-            <div class="form-row"><label>Privacy passphrase</label><input type="password" id="cfg-priv-key" placeholder="min 8 chars" autocomplete="new-password"></div>
+            <div class="form-row"><label>Privacy passphrase</label><input type="password" id="cfg-priv-key" placeholder="Leave blank to keep current" autocomplete="new-password"></div>
             <div class="form-row"><label>SNMP port</label><input type="number" id="cfg-port" value="161" min="1" max="65535"></div>
             <div class="form-row"><label>Timeout (ms)</label><input type="number" id="cfg-timeout" value="5000" min="500"></div>
             <div class="form-row"><label>Retries</label><input type="number" id="cfg-retries" value="1" min="0" max="5"></div>
@@ -491,6 +491,10 @@ tr.clickable:hover td{background:var(--bg3)}
             <div class="form-row" style="display:flex;align-items:center;gap:8px;padding-top:20px">
               <input type="checkbox" id="alert-smtp-secure">
               <label for="alert-smtp-secure" style="margin:0;font-weight:400;cursor:pointer">Use TLS (port 465)</label>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <input type="checkbox" id="alert-smtp-verify">
+              <label for="alert-smtp-verify" style="margin:0;font-weight:400;cursor:pointer">Require encryption and check the mail server's certificate</label>
             </div>
           </div>
 
@@ -569,7 +573,7 @@ tr.clickable:hover td{background:var(--bg3)}
       </div>
         <div class="settings-card" id="alert-subs-card">
           <div class="settings-card-title">Alert Recipients by User &amp; Site</div>
-          <div style="font-size:13px;color:var(--text2);margin-bottom:12px">Choose who gets email alerts and for which sites. <b>Administrators receive all alerts for all sites</b> by default (needs an email address); untick Alerts to opt an administrator out. Emails, names and roles for LDAP users are pulled from Active Directory automatically (at startup, daily, and via the Sync button). Type an email only to override the directory value.</div>
+          <div style="font-size:13px;color:var(--text2);margin-bottom:12px">Choose who gets email alerts and for which sites. <b>Administrators receive all alerts for all sites</b> by default (needs an email address); untick Alerts to opt an administrator out. Emails, names and roles for LDAP users are pulled from Active Directory automatically (at startup, hourly, and via the Sync button). Type an email only to override the directory value.</div>
           <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
             <input type="text" id="subs-filter" placeholder="Filter users…" oninput="renderSubscribers()" style="max-width:240px">
             <input type="text" id="subs-add-ldap" placeholder="Add LDAP username…" style="max-width:200px">

@@ -10,6 +10,11 @@ const db = require('../db');
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise(r => rl.question(q, r));
+const askHidden = (q) => new Promise((r) => {           // typed characters are not shown
+  const write = rl._writeToOutput;
+  rl.question(q, (a) => { rl._writeToOutput = write; console.log(''); r(a); });
+  if (process.stdin.isTTY) rl._writeToOutput = () => {};
+});
 
 async function main() {
   console.log('\n=== BattStat -- Create Admin User ===\n');
@@ -22,10 +27,14 @@ async function main() {
   }
 
   const username = (await ask('Username [admin]: ')).trim() || 'admin';
-  const password = (await ask('Password: ')).trim();
+  const password = (await askHidden('Password (hidden): ')).trim();
 
   if (!password || password.length < 8) {
     console.error('Error: Password must be at least 8 characters');
+    process.exit(1);
+  }
+  if (process.stdin.isTTY && (await askHidden('Password again: ')).trim() !== password) {
+    console.error('Error: Passwords do not match');
     process.exit(1);
   }
 
@@ -54,7 +63,7 @@ async function main() {
     console.log(`\nAdmin user created successfully:`);
     console.log(`  Username:  ${user.username}`);
     console.log(`  Role:      Administrator`);
-    console.log(`\nYou can now log in at http://<server>:3000/login\n`);
+    console.log(`\nYou can now sign in to the dashboard.\n`);
   } catch (e) {
     if (e.message.includes('UNIQUE')) {
       console.error(`Error: Username "${username}" already exists. Use a different username or edit the existing user.`);

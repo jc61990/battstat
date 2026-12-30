@@ -46,7 +46,7 @@ fi
 # -- Auto-detect upgrade mode --------------------------------------------------
 # Priority:
 #   1. --from <path> was explicitly passed
-#   2. APP_DIR itself is a git repo -> git pull
+#   2. Running from APP_DIR and it is a git repo -> git pull
 #   3. Script is running from a different directory that IS a git repo -> git pull there, then sync
 #   4. Script is running from a different directory that is NOT a git repo -> directory sync
 #   5. Nothing works -> error
@@ -56,7 +56,12 @@ if [ -n "$SOURCE_DIR" ]; then
   [ -d "$SOURCE_DIR" ] || { error "Source directory not found: ${SOURCE_DIR}"; exit 1; }
   info "Upgrade mode: from directory ${SOURCE_DIR}"
 
-elif is_git_repo "$APP_DIR"; then
+elif [ "$SCRIPT_DIR" = "$APP_DIR" ] && is_git_repo "$APP_DIR"; then
+  if [ -n "$(git -C "$APP_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    error "${APP_DIR} does not match its git history (it was updated from another folder)."
+    error "Run upgrade.sh from your cloned copy instead, e.g.: cd ~/battstat && sudo bash upgrade.sh"
+    exit 1
+  fi
   UPGRADE_MODE="git"
   info "Upgrade mode: git pull in ${APP_DIR}"
   info "Remote:  $(get_git_remote)"
@@ -94,25 +99,32 @@ fi
 BACKUP_PATH=""
 ROLLBACK_NEEDED=0
 
+DB_TOUCHED=0
+
 rollback() {
-  [ "$ROLLBACK_NEEDED" -eq 1 ] || return
+  local rc=$?
+  trap - EXIT
+  if [ "$rc" -eq 0 ] || [ "$ROLLBACK_NEEDED" -ne 1 ]; then exit "$rc"; fi
+  set +e
   echo ""
-  error "Upgrade failed -- attempting rollback..."
-  if [ -n "$BACKUP_PATH" ] && [ -f "${BACKUP_PATH}/battstat.db" ]; then
+  error "Upgrade failed -- recovering..."
+  systemctl stop "$SERVICE_NAME" 2>/dev/null
+  if [ "$DB_TOUCHED" -eq 1 ] && [ -n "$BACKUP_PATH" ] && [ -f "${BACKUP_PATH}/battstat.db" ]; then
     warn "Restoring database from ${BACKUP_PATH}..."
-    cp "${BACKUP_PATH}/battstat.db" "${DATA_DIR}/battstat.db"
-    chown "${SERVICE_USER}:${SERVICE_USER}" "${DATA_DIR}/battstat.db"
-    chmod 660 "${DATA_DIR}/battstat.db"
+    restore_backup "$BACKUP_PATH"
     success "Database restored"
   else
-    warn "No backup available -- database unchanged"
+    info "Database was not changed"
   fi
-  info "Attempting to restart service on existing code..."
-  systemctl restart "$SERVICE_NAME" 2>/dev/null \
-    && success "Service restarted with pre-upgrade state" \
-    || error "Service failed to restart. Check: journalctl -u ${SERVICE_NAME} -n 50"
+  systemctl restart "$SERVICE_NAME" 2>/dev/null; sleep 3
+  if systemctl is-active --quiet "$SERVICE_NAME"; then
+    warn "The service is running again, but the upgrade did NOT finish. Fix the error above and run it again."
+  else
+    error "The service is not running. Your data is safe in ${DATA_DIR}. Check: journalctl -u ${SERVICE_NAME} -n 50"
+  fi
+  exit "$rc"
 }
-trap rollback ERR
+trap rollback EXIT    # also catches explicit "exit 1", which an ERR trap misses
 
 # -- Step 1/6: Backup ----------------------------------------------------------
 header "Step 1/6: Backup"
@@ -135,12 +147,12 @@ if [ "$UPGRADE_MODE" = "git" ]; then
   info "Fetching from origin..."
   git -C "$APP_DIR" fetch origin
 
-  INCOMING=$(git -C "$APP_DIR" log HEAD..origin/HEAD --oneline 2>/dev/null | wc -l)
+  INCOMING=$(git -C "$APP_DIR" rev-list --count "HEAD..@{upstream}" 2>/dev/null || echo 0)
   if [ "$INCOMING" -eq 0 ]; then
     warn "Already up to date -- no new commits"
   else
     info "${INCOMING} new commit(s):"
-    git -C "$APP_DIR" log HEAD..origin/HEAD --oneline 2>/dev/null | head -20 | sed 's/^/    /'
+    git -C "$APP_DIR" log -20 --format="    %h %s" "HEAD..@{upstream}" 2>/dev/null || true
   fi
   git -C "$APP_DIR" pull --ff-only
   success "Updated to $(get_git_version)"
@@ -149,12 +161,12 @@ elif [ "$UPGRADE_MODE" = "git-then-sync" ]; then
   info "Pulling latest from git in ${SOURCE_DIR}..."
   git -C "$SOURCE_DIR" fetch origin
 
-  INCOMING=$(git -C "$SOURCE_DIR" log HEAD..origin/HEAD --oneline 2>/dev/null | wc -l)
+  INCOMING=$(git -C "$SOURCE_DIR" rev-list --count "HEAD..@{upstream}" 2>/dev/null || echo 0)
   if [ "$INCOMING" -eq 0 ]; then
     warn "Already up to date -- no new commits"
   else
     info "${INCOMING} new commit(s):"
-    git -C "$SOURCE_DIR" log HEAD..origin/HEAD --oneline 2>/dev/null | head -20 | sed 's/^/    /'
+    git -C "$SOURCE_DIR" log -20 --format="    %h %s" "HEAD..@{upstream}" 2>/dev/null || true
   fi
   git -C "$SOURCE_DIR" pull --ff-only
 
@@ -193,13 +205,12 @@ fix_permissions
 
 # -- Step 5/6: Database migrations --------------------------------------------
 header "Step 5/6: Database migrations"
-if DB_PATH="${DATA_DIR}/battstat.db" node "${APP_DIR}/scripts/migrate.js"; then
+DB_TOUCHED=1
+if as_service node "${APP_DIR}/scripts/migrate.js"; then
   success "Migrations complete"
   write_build_info "$SOURCE_DIR"
-  fix_permissions   # migration may have created the encryption key as root
 else
   error "Migration failed"
-  ROLLBACK_NEEDED=1
   exit 1
 fi
 
@@ -208,7 +219,7 @@ header "Step 6/6: Start service"
 install_service  # Re-copy unit file in case it changed
 install_ssl_helper "$APP_DIR"   # root-owned helper for UI certificate installs
 migrate_nginx_ssl                # point nginx at the managed cert location (one-time)
-fix_permissions
+migrate_nginx_upload             # allow database backup uploads (one-time)
 
 ROLLBACK_NEEDED=0  # Past the point of safe rollback
 
@@ -220,6 +231,6 @@ if start_service; then
 else
   error "Service failed to start after upgrade."
   error "Check logs: journalctl -u ${SERVICE_NAME} -n 50"
-  [ -n "$BACKUP_PATH" ] && error "Restore DB: cp ${BACKUP_PATH}/battstat.db ${DATA_DIR}/"
+  [ -z "$BACKUP_PATH" ] || error "Pre-upgrade backup: ${BACKUP_PATH}"
   exit 1
 fi

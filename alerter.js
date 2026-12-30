@@ -368,7 +368,7 @@ async function checkAll(pollResults) {
       if (lastSelfTest !== 'Fail') {
         const email = buildSimpleEmail(device, site, poll, '🧪', '#dc2626', 'Self-Test Failed',
           [['🧪', 'UPS self-test returned a failure result'],
-           poll.self_test_date ? ['📅', `Test date: ${poll.self_test_date}`] : null,
+           poll.self_test_date ? ['📅', `Test date: ${esc(poll.self_test_date)}`] : null,
            poll.batt_capacity !== null ? ['🔋', `Battery charge: ${poll.batt_capacity}%`] : null].filter(Boolean),
           '⚠️ A failed self-test may indicate the battery needs replacement.');
         await fire(cfg, email, 'self-test fail', device.name, device.id);
@@ -413,9 +413,9 @@ async function checkAll(pollResults) {
             if (lastAlerted) remind(device, site, 'yellow', 'Warning', [`Battery is ${ageYears.toFixed(1)} years old (limit ${maxYears}), installed ${device.battery_installed}`], mark);
             else {
             const email = buildSimpleEmail(device, site, poll, '🗓️', '#d97706', 'Battery Age Exceeded',
-              [['🗓️', `Battery installed: ${device.battery_installed}`],
+              [['🗓️', `Battery installed: ${esc(device.battery_installed)}`],
                ['📊', `Age: ${ageYears.toFixed(1)} years (threshold: ${maxYears} years)`],
-               device.part_number ? ['🔩', `Replacement part: ${device.part_number}`] : null].filter(Boolean),
+               device.part_number ? ['🔩', `Replacement part: ${esc(device.part_number)}`] : null].filter(Boolean),
               `⚠️ This battery has exceeded the recommended replacement interval of ${maxYears} years.`);
             await fire(cfg, email, 'battery age', device.name, device.id);
             mark();

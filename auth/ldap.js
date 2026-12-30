@@ -257,7 +257,7 @@ async function syncLdapUsers(usernames) {
     for (const name of names) {
       const filter = (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', escLdap(name));
       let entries;
-      try { entries = await searchUser(client, cfg.search_base, filter); }
+      try { entries = await searchUser(client, cfg.search_base, filter, ['userAccountControl']); }
       catch (_) { missing++; continue; }
       if (entries.length !== 1) { missing++; continue; }
       const attrs = entries[0].attributes || [];
@@ -273,6 +273,9 @@ async function syncLdapUsers(usernames) {
         email:        get('mail')[0] || '',
         role_id:      roleId,
       });
+      const disabled = !!(parseInt(get('userAccountControl')[0]) & 0x2);
+      const ended = db.applyLdapAccess(name, { role_id: roleId, disabled });
+      if (ended) console.log(`[ldap] ${name}: ${disabled ? 'disabled in AD' : 'no longer in a mapped group'}, ${ended} session(s) ended`);
       updated++;
     }
   } catch (e) {

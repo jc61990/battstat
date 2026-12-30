@@ -58,7 +58,13 @@ app.use(helmet({
 
 app.use('/api/system/ssl/import', express.json({ limit: '256kb' }));   // PFX/PEM uploads
 app.use(express.json({ limit: '64kb' }));
-app.use(express.urlencoded({ extended: false, limit: '16kb' }));
+// CSRF defence in depth on top of SameSite cookies: refuse writes a browser says came from another site
+app.use('/api', (req, res, next) => {
+  const from = req.get('Sec-Fetch-Site');
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && (from === 'cross-site' || from === 'same-site'))
+    return res.status(403).json({ ok: false, error: 'Cross-site request refused' });
+  next();
+});
 
 app.use('/api', rateLimit({ windowMs: 60000, max: 120, standardHeaders: true, legacyHeaders: false }));
 app.use('/api/poll/device', rateLimit({ windowMs: 60000, max: 20, standardHeaders: true, legacyHeaders: false }));
@@ -73,6 +79,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 app.use('/api/auth', authRoutes);
 app.use('/api',      routes);
+app.use('/api',      (req, res) => res.status(404).json({ ok: false, error: 'Not found' }));
 
 // Login page -- always accessible
 app.get('/login', (req, res) => {
@@ -90,6 +97,7 @@ app.get('/', serveApp);
 app.get('/{*splat}', serveApp);
 
 app.use((err, req, res, _next) => {
+  if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ ok: false, error: err.status === 413 ? 'Request too large' : 'Invalid request' });
   console.error('[error]', err.message);
   res.status(500).json({ ok: false, error: 'Internal server error' });
 });
@@ -99,6 +107,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({
   server,
   path: '/ws',
+  maxPayload: 1024,   // browsers never send us anything
   verifyClient: ({ req }, done) => {
     // Origin check: if ALLOWED_ORIGIN is set, enforce it strictly.
     // Otherwise skip -- the session cookie below is the authentication gate.
@@ -124,7 +133,7 @@ wss.on('connection', (ws, req) => {
   ws.on('message', () => {});
 });
 
-setInterval(() => db.pruneExpiredSessions(), 15 * 60 * 1000);
+setInterval(() => { db.pruneExpiredSessions(); db.pruneAuditLog(365); }, 15 * 60 * 1000);
 
 server.listen(PORT, HOST, () => {
   console.log(`[server] BattStat running at http://${HOST}:${PORT}`);
@@ -132,12 +141,12 @@ server.listen(PORT, HOST, () => {
   require('./system').startSampler();
   require('./dbtools').startAutoBackup();
   require('./pinger').startPingMonitor(require('./poller').broadcast);
-  // Keep LDAP users' email / name / role fresh for alert routing (startup, then daily)
+  // Keep LDAP users' email / name / role fresh for alert routing (startup, then hourly)
   const syncLdap = () => require('./auth/ldap').syncLdapUsers()
     .then(r => { if (r.ok && r.updated) console.log(`[ldap] synced ${r.updated} user(s) from directory`); else if (!r.ok && r.error !== 'LDAP not configured') console.error('[ldap]', r.error); })
     .catch(e => console.error('[ldap] sync error:', e.message));
   setTimeout(syncLdap, 15000);
-  setInterval(syncLdap, 24 * 3600 * 1000);
+  setInterval(syncLdap, 3600 * 1000);   // hourly, so accounts disabled in AD lose access promptly
 });
 
 // Exit non-zero after a staged restore so systemd (Restart=on-failure) restarts us and restore-boot.js applies it
