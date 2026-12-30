@@ -199,6 +199,7 @@ async function syncLdapUsers(usernames) {
       if (entries.length !== 1) { missing++; continue; }
       const get = entries[0].get;
       const roleId = resolveRoleFromGroups(get('memberOf'), groupMaps, cfg.default_role_id);
+      const before = db.getLdapUserRoleId(name);
       db.updateLdapUserDirectory(name, {
         display_name: get('displayName')[0] || get('cn')[0] || '',
         email:        get('mail')[0] || '',
@@ -207,6 +208,12 @@ async function syncLdapUsers(usernames) {
       const disabled = !!(parseInt(get('userAccountControl')[0]) & 0x2);
       const ended = db.applyLdapAccess(name, { role_id: roleId, disabled });
       if (ended) console.log(`[ldap] ${name}: ${disabled ? 'disabled in AD' : 'no longer in a mapped group'}, ${ended} session(s) ended`);
+      const after = disabled ? null : roleId || null;
+      if (before !== after) {
+        const roleName = (id) => (db.getRole(id) || {}).name || 'no role';
+        db.auditSystem('LDAP_ACCESS_CHANGED', `${name}: ` + (after ? `role ${roleName(before)} -> ${roleName(after)}`
+          : `access removed, ${disabled ? 'account is disabled in AD' : 'no longer in a mapped AD group'}`) + (ended ? `, ${ended} session(s) ended` : ''));
+      }
       updated++;
     }
   } catch (e) {
@@ -216,6 +223,9 @@ async function syncLdapUsers(usernames) {
   }
   return { ok: true, updated, missing };
 }
+
+// Audit wording for a sync, naming the account that read the directory
+const describeSync = (r) => (r.ok ? `${r.updated} updated, ${r.missing} not found` : r.error) + ` (via ${(db.getLdapConfig() || {}).bind_dn || 'no service account'})`;
 
 // Step-by-step check. Works without a user (service account only), with a username (looks up the
 // account's state), or with username + password (full sign-in test). Never throws, never returns secrets.
@@ -277,4 +287,4 @@ async function diagnoseLdap(cfg, username, password) {
   return out();
 }
 
-module.exports = { authenticateLdap, syncLdapUsers, diagnoseLdap };
+module.exports = { authenticateLdap, syncLdapUsers, describeSync, diagnoseLdap };

@@ -194,7 +194,7 @@ router.post('/system/ssl/select', adm, xr, (req, res) => {
   try { const m = ssl().select(String((req.body || {}).id)); aud(req, 'SSL_SELECT', m.name); ok(res, m); } catch (e) { err(res, e.message); }
 });
 router.post('/system/ssl/reload', adm, xr, (req, res) => {
-  try { const r = ssl().requestReload(); aud(req, 'SSL_RELOAD', r.id); ok(res, r); } catch (e) { aud(req, 'SSL_RELOAD', e.message, false); err(res, e.message); }
+  try { const r = ssl().requestReload(); aud(req, 'SSL_RELOAD', r.id); ssl().auditOutcome(r.nonce); ok(res, r); } catch (e) { aud(req, 'SSL_RELOAD', e.message, false); err(res, e.message); }
 });
 router.delete('/system/ssl/:id', adm, xr, (req, res) => {
   try { ssl().remove(req.params.id); aud(req, 'SSL_DELETE', req.params.id); ok(res, true); } catch (e) { err(res, e.message); }
@@ -317,10 +317,10 @@ router.post('/alert/subscribers', requirePerm('can_manage_snmp'), (req, res) => 
   } catch (e) { err(res, e.message); }
 });
 router.post('/alert/subscribers/sync-ldap', requirePerm('can_manage_snmp'), async (req, res) => {
-  const { syncLdapUsers } = require('./auth/ldap');
+  const { syncLdapUsers, describeSync } = require('./auth/ldap');
   const r = await syncLdapUsers();
+  db.auditLog(req.session.username, req.ip, 'SYNC_LDAP_USERS', 'alert', describeSync(r), r.ok);
   if (!r.ok) return err(res, r.error);
-  db.auditLog(req.session.username, req.ip, 'SYNC_LDAP_USERS', 'alert', `${r.updated} updated, ${r.missing} not found`, true);
   ok(res, { ...r, users: db.getAlertSubscriberList() });
 });
 router.post('/alert/subscribers/add-ldap', requirePerm('can_manage_snmp'), async (req, res) => {

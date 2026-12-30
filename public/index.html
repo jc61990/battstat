@@ -735,8 +735,13 @@ tr.clickable:hover td{background:var(--bg3)}
     </div>
     <div class="page" id="page-audit">
       <div class="page-header">
-        <div><div class="page-title">Audit Log</div><div class="page-sub">Authentication events, configuration changes, and admin actions</div></div>
-        <button onclick="loadAuditLog()">↻ Refresh</button>
+        <div><div class="page-title">Audit Log</div><div class="page-sub">Sign-ins, configuration changes, and tasks BattStat ran by itself</div></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="audit-who" aria-label="Show" style="width:auto" onchange="loadAuditLog()">
+            <option value="">Everything</option><option value="users">Users only</option><option value="system">System only</option>
+          </select>
+          <button onclick="loadAuditLog()" style="white-space:nowrap">↻ Refresh</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table>

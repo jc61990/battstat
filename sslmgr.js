@@ -183,6 +183,18 @@ function requestReload() {
 
 function lastResult() { try { return JSON.parse(read(path.join(STATE_DIR, 'result.json'))); } catch (_) { return null; } }
 
+// The root helper does the work a moment later: record what it reports
+function auditOutcome(nonce) {
+  const db = require('./db');
+  let tries = 0;
+  const t = setInterval(() => {
+    const r = lastResult();
+    if (r && r.nonce === nonce) { clearInterval(t); db.auditSystem('SSL_APPLY', r.message, !!r.ok); }
+    else if (++tries >= 30) { clearInterval(t); db.auditSystem('SSL_APPLY', 'No answer from the SSL helper after 60 seconds', false); }
+  }, 2000);
+  t.unref();
+}
+
 function liveCheck() {
   const origin = process.env.ALLOWED_ORIGIN || '';
   let host = ''; try { host = new URL(origin).hostname; } catch (_) {}
@@ -212,4 +224,4 @@ async function status() {
   };
 }
 
-module.exports = { importPem, importPfx, list, select, remove, requestReload, status, helperInstalled, selectedId };
+module.exports = { importPem, importPfx, list, select, remove, requestReload, auditOutcome, status, helperInstalled, selectedId };

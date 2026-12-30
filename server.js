@@ -137,13 +137,18 @@ setInterval(() => { db.pruneExpiredSessions(); db.pruneAuditLog(365); }, 15 * 60
 
 server.listen(PORT, HOST, () => {
   console.log(`[server] BattStat running at http://${HOST}:${PORT}`);
+  const { version } = require('./package.json'), lastVersion = db.getSetting('last_version');
+  if (db.bootRestore) db.auditSystem('DB_RESTORE', db.bootRestore.detail, db.bootRestore.ok);
+  db.auditSystem('SERVICE_START', `BattStat ${version} started` + (lastVersion && lastVersion !== version ? `, was ${lastVersion}` : ''));
+  if (lastVersion !== version) db.setSetting('last_version', version);
   startPoller();
   require('./system').startSampler();
   require('./dbtools').startAutoBackup();
   require('./pinger').startPingMonitor(require('./poller').broadcast);
   // Keep LDAP users' email / name / role fresh for alert routing (startup, then hourly)
-  const syncLdap = () => require('./auth/ldap').syncLdapUsers()
-    .then(r => { if (r.ok && r.updated) console.log(`[ldap] synced ${r.updated} user(s) from directory`); else if (!r.ok && r.error !== 'LDAP not configured') console.error('[ldap]', r.error); })
+  const { syncLdapUsers, describeSync } = require('./auth/ldap');
+  const syncLdap = () => syncLdapUsers()
+    .then(r => { if (r.error !== 'LDAP not configured' && (!r.ok || r.updated || r.missing)) db.auditSystem('SYNC_LDAP_USERS', describeSync(r), r.ok); if (r.ok && r.updated) console.log(`[ldap] synced ${r.updated} user(s) from directory`); else if (!r.ok && r.error !== 'LDAP not configured') console.error('[ldap]', r.error); })
     .catch(e => console.error('[ldap] sync error:', e.message));
   setTimeout(() => require('./mailer').autoEnableVerify().catch(e => console.error('[mailer]', e.message)), 30000);
   setTimeout(syncLdap, 15000);
@@ -151,5 +156,6 @@ server.listen(PORT, HOST, () => {
 });
 
 // Exit non-zero after a staged restore so systemd (Restart=on-failure) restarts us and restore-boot.js applies it
-process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
-process.on('SIGINT',  () => { server.close(() => process.exit(0)); });
+const onStop = () => db.auditSystem('SERVICE_STOP', 'BattStat stopped');
+process.on('SIGTERM', () => { onStop(); server.close(() => process.exit(0)); });
+process.on('SIGINT',  () => { onStop(); server.close(() => process.exit(0)); });

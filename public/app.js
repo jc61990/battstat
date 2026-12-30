@@ -2062,17 +2062,17 @@ async function testLdap(btn, withUser) {
 
 async function loadAuditLog() {
   try {
-    const logs = await apiFetch('/auth/audit?limit=200');
+    const logs = await apiFetch('/auth/audit?limit=200&who=' + (document.getElementById('audit-who')?.value || ''));
     const tbody = document.getElementById('audit-tbody');
     if (!tbody) return;
     if (!logs.length) { tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No audit events yet</td></tr>'; return; }
     tbody.innerHTML = logs.map(l => `
       <tr>
         <td class="mono" style="font-size:11px;white-space:nowrap">${new Date(l.ts*1000).toLocaleString()}</td>
-        <td style="font-weight:500">${esc(l.username||'—')}</td>
+        <td style="font-weight:500">${l.is_system ? '<span class="pill pill-blue">System</span>' : esc(l.username||'—')}</td>
         <td class="mono" style="font-size:11px">${esc(l.ip||'—')}</td>
         <td>${esc(l.action)}</td>
-        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">${esc(l.detail||l.target||'')}</td>
+        <td style="max-width:520px;overflow-wrap:anywhere;font-size:12px">${esc(l.detail||l.target||'')}</td>
         <td>${l.success ? pillHtml('green','OK') : pillHtml('red','Fail')}</td>
       </tr>`).join('');
   } catch(_) {}

@@ -8,7 +8,7 @@ const secrets  = require('./secrets');
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'battstat.db');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-require('./restore-boot').applyPendingRestore(DB_PATH);   // staged restore (System -> Database)
+const bootRestore = require('./restore-boot').applyPendingRestore(DB_PATH);   // staged restore (System -> Database)
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -491,15 +491,19 @@ module.exports = {
   // Management card details from sysDescr. Kept on the device (not per poll) and written only when they change.
   saveNmcInfo(deviceId, n) {
     if (!n) return;
+    const old = db.prepare('SELECT name,nmc_firmware FROM devices WHERE id=?').get(deviceId);
+    if (old && old.nmc_firmware && n.nmc_firmware && old.nmc_firmware !== n.nmc_firmware)
+      this.auditSystem('FIRMWARE_CHANGED', `${old.name}: ${old.nmc_firmware} -> ${n.nmc_firmware}`);
     db.prepare(`UPDATE devices SET sys_descr=?,nmc_model=?,nmc_serial=?,nmc_firmware=?,nmc_aos=?,nmc_boot=? WHERE id=? AND sys_descr<>?`)
       .run(n.sys_descr, n.nmc_model, n.nmc_serial, n.nmc_firmware, n.nmc_aos, n.nmc_boot, deviceId, n.sys_descr);
   },
 
   autoFillPartNumber(deviceId, partNumber) {
     if (!partNumber) return;
-    db.prepare(
+    const r = db.prepare(
       "UPDATE devices SET part_number=?, updated_at=unixepoch() WHERE id=? AND (part_number IS NULL OR part_number='')"
     ).run(partNumber, deviceId);
+    if (r.changes) this.auditSystem('UPDATE_DEVICE', `${this.getDevice(deviceId).name}: replacement part set to ${partNumber}`);
   },
 
   // Auto-fill battery_installed date from SNMP if the field is currently blank.
@@ -533,9 +537,11 @@ module.exports = {
     // override=true (APC): the UPS date always wins, even over a manually entered date.
     // otherwise (Tripp Lite): fill when blank, or refresh a value that itself came from SNMP.
     const guard = override ? '' : " AND (battery_installed IS NULL OR battery_installed='' OR battery_installed_source='snmp')";
-    db.prepare(
+    const old = db.prepare('SELECT name,battery_installed FROM devices WHERE id=?').get(deviceId);
+    const r = db.prepare(
       "UPDATE devices SET battery_installed=?, battery_installed_source='snmp', updated_at=unixepoch() WHERE id=? AND (battery_installed IS NULL OR battery_installed != ?)" + guard
     ).run(dateStr, deviceId, dateStr);
+    if (r.changes) this.auditSystem('UPDATE_DEVICE', `${old.name}: battery installed date ${old.battery_installed ? old.battery_installed + ' -> ' : 'set to '}${dateStr} (read from the UPS)`);
   },
 
   // -- Alert subscriptions (per-user, per-site) -------------------------------
@@ -585,6 +591,7 @@ module.exports = {
     })();
   },
   getLdapUsernames() { return db.prepare('SELECT username FROM ldap_users').all().map(r => r.username); },
+  getLdapUserRoleId(username) { return (db.prepare('SELECT role_id FROM ldap_users WHERE username=?').get(username) || {}).role_id || null; },
   updateLdapUserDirectory(username, d) {
     db.prepare(`UPDATE ldap_users SET
         display_name=CASE WHEN ? != '' THEN ? ELSE display_name END,
@@ -748,8 +755,16 @@ module.exports = {
     return db.prepare('INSERT INTO audit_log (username,ip,action,target,detail,success) VALUES (?,?,?,?,?,?)').run(String(username||'').slice(0,128),ip||'',action,String(target||'').slice(0,300),String(detail||'').slice(0,500),success?1:0);
   },
   pruneAuditLog(days=365) { return db.prepare('DELETE FROM audit_log WHERE ts<unixepoch()-?').run(days*86400); },
-  getAuditLog(limit=200) {
-    return db.prepare('SELECT * FROM audit_log ORDER BY ts DESC LIMIT ?').all(limit);
+  // Something BattStat did by itself. No IP address, which a signed-in user always has, so an account that
+  // happens to be called "System" cannot pass for one of these. Never throws: logging must not break the task.
+  auditSystem(action, detail, success=true) {
+    try { this.auditLog('System', '', action, '', detail, success); } catch (e) { console.error('[audit]', e.message); }
   },
+  getAuditLog(limit=200, who='') {
+    const sys = "(username='System' COLLATE NOCASE AND ip='')";
+    const where = who === 'system' ? 'WHERE ' + sys : who === 'users' ? 'WHERE NOT ' + sys : '';
+    return db.prepare(`SELECT *, ${sys} AS is_system FROM audit_log ${where} ORDER BY ts DESC, id DESC LIMIT ?`).all(limit);
+  },
+  bootRestore,   // outcome of a restore applied at this start, or undefined
   getRaw() { return db; },   // used by dbtools (backup API, VACUUM)
 };

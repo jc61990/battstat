@@ -166,10 +166,11 @@ function startAutoBackup() {
       const last = listBackups().find(b => b.kind === 'auto');
       if (!last || Date.now() / 1000 - last.created > 23 * 3600) {
         const r = await createBackup('auto');
-        pruneBackups();
+        const removed = pruneBackups();
+        db.auditSystem('DB_BACKUP', `Daily backup ${r.name}` + (removed ? `, ${removed} old backup(s) removed` : ''));
         console.log(`[dbtools] automatic backup created: ${r.name}`);
       }
-    } catch (e) { console.error('[dbtools] automatic backup failed:', e.message); }
+    } catch (e) { console.error('[dbtools] automatic backup failed:', e.message); db.auditSystem('DB_BACKUP', 'Daily backup failed: ' + e.message, false); }
   };
   setTimeout(check, 5 * 60 * 1000);
   setInterval(check, 3 * 3600 * 1000);

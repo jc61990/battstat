@@ -17,8 +17,9 @@ function applyPendingRestore(dbPath) {
   const dir = path.dirname(dbPath);
   const marker = path.join(dir, 'restore-pending.json');
   if (!fs.existsSync(marker)) return;
+  let m = {};
   try {
-    const m = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    m = JSON.parse(fs.readFileSync(marker, 'utf8'));
     if (!NAME_RE.test(String(m.file || ''))) throw new Error('bad backup name in marker');
     const src = path.join(dir, 'backups', m.file);
     if (!fs.existsSync(src) || !isSqlite(src)) throw new Error('backup file missing or not a SQLite database');
@@ -38,8 +39,10 @@ function applyPendingRestore(dbPath) {
     const olds = fs.readdirSync(dir).filter(f => /\.pre-restore-\d{14}$/.test(f)).sort().reverse();
     for (const f of olds.slice(2)) for (const ext of ['', '-wal', '-shm']) { try { fs.unlinkSync(path.join(dir, f + ext)); } catch (_) {} }
     console.log(`[restore] database restored from ${m.file}`);
+    return { ok: true, detail: `Database restored from ${m.file}, requested by ${m.by || 'unknown'}` };
   } catch (e) {
     console.error('[restore] restore failed, keeping current database:', e.message);
+    return { ok: false, detail: `Restore failed, current database kept: ${e.message}` };
   } finally {
     try { fs.unlinkSync(marker); } catch (_) {}
   }

@@ -250,6 +250,7 @@ function buildDigest(items) {
   };
 }
 
+let _digestDown = false;   // so a long mail outage is one audit entry, not one every 10 minutes
 let _retryAt = 0;   // after a mail failure, wait before trying the summary again
 
 async function sendDigests(cfg, items, now) {
@@ -271,10 +272,14 @@ async function sendDigests(cfg, items, now) {
   }
   if (people.size && !sent) {          // mail server down: nothing is marked as reminded, so it is tried again
     _retryAt = now + 600;
+    if (!_digestDown) db.auditSystem('ALERT_REMINDER', `Reminder summary could not be sent, retrying every 10 minutes: ${lastError}`, false);
+    _digestDown = true;
     console.error('[alerter] no reminder summary could be sent, retrying in 10 minutes:', lastError);
     return;
   }
   for (const it of items) { it.mark(); db.logAlertHistory(it.device.id, 'reminder summary', it.reasons[0] || it.label); }
+  _digestDown = false;
+  db.auditSystem('ALERT_REMINDER', `${items.length} open item(s), summary sent to ${sent} of ${people.size} recipient(s)`, sent === people.size);
   console.log(`[alerter] reminder summary: ${items.length} item(s), ${sent} of ${people.size} recipient(s)`);
 }
 
@@ -286,8 +291,10 @@ async function fire(cfg, email, label, deviceName, deviceId, siteIdArg) {
     if (!to.length) throw new Error('No recipients for this site');
     await sendAlert({ ...cfg, recipients: to.join(',') }, email.subject, email.html);
     if (deviceId) db.logAlertHistory(deviceId, label, email.subject);
+    db.auditSystem('ALERT_EMAIL', `${email.subject} (sent to ${to.length})`);
     console.log(`[alerter] ${label}: ${deviceName} — ${email.subject}`);
   } catch (e) {
+    db.auditSystem('ALERT_EMAIL', `${deviceName}, ${label}: ${e.message}`, false);
     console.error(`[alerter] Failed to send ${label} for ${deviceName}:`, e.message);
     if (deviceId) db.logAlertHistory(deviceId, `${label} (send failed)`, e.message);
   }

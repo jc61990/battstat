@@ -188,6 +188,7 @@ router.get('/roles/:id/sites', requirePerm('can_manage_users'), (req, res) => {
 router.post('/users', requirePerm('can_manage_users'), (req, res) => {
   const { username, password, display_name, email, role_id, session_type, session_ttl_h } = req.body;
   if (!username?.trim()) return err(res, 'Username required');
+  if (username.trim().toLowerCase() === 'system') return err(res, 'That name is reserved for BattStat itself');
   if (!password || password.length < 8) return err(res, 'Password must be at least 8 characters');
   if (!role_id) return err(res, 'Role required');
   if (!db.getRole(role_id)) return err(res, 'Role not found', 404);
@@ -327,7 +328,7 @@ router.delete('/sessions/:id', requirePerm('can_manage_users'), (req, res) => {
 
 router.get('/audit', requirePerm('can_manage_users'), (req, res) => {
   const limit = Math.min(parseInt(req.query.limit)||200, 1000);
-  ok(res, db.getAuditLog(limit));
+  ok(res, db.getAuditLog(limit, req.query.who));
 });
 
 module.exports = router;

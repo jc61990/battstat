@@ -57,13 +57,14 @@ async function autoEnableVerify() {
     await createTransport({ ...cfg, smtp_tls_verify: 1 }).verify();
     db.setSmtpVerify(true);
     db.setSetting('smtp_verify_checked', '1');
-    db.auditLog('system', '', 'SMTP_VERIFY_ENABLED', cfg.smtp_host, 'mail server certificate is valid, checking switched on', true);
+    db.auditSystem('SMTP_VERIFY_ENABLED', `${cfg.smtp_host}: certificate is valid, checking switched on`);
     console.log('[mailer] mail server certificate is valid, certificate checking switched on');
   } catch (e) {
     const why = certProblem(e);
     if (!why) return console.log('[mailer] could not test the mail server certificate, will retry at next start:', e.message);
     db.setSetting('smtp_verify_checked', '1');
     db.setSetting('smtp_verify_problem', why);
+    db.auditSystem('SMTP_VERIFY_SKIPPED', `${cfg.smtp_host}: ${why}`, false);
     console.log('[mailer] certificate checking left off:', why);
   }
 }

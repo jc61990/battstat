@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.23.0**
+**Current version: 1.24.0**
 
 ---
 
@@ -322,6 +322,14 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 
 ## Changelog
 
+### 1.24.0
+- **System tasks in the audit log.** Things BattStat does by itself now appear as **System**: service start, stop and version changes, hourly LDAP sync, access changes that come from AD, daily backups, alert and reminder emails, database restores, SSL certificate installs, mail certificate checks, and device details filled in from the UPS (battery date, replacement part, card firmware changes).
+- Failures are recorded too, such as an email that could not be sent or a sync that could not sign in.
+- LDAP syncs name the service account that read the directory. A sync started with the button still shows the person who pressed it, and is now logged when it fails.
+- **Show** filter on the Audit Log page: everything, users only, or system only. Long details wrap instead of being cut off.
+- Polls, pings and routine cleanup are not logged: they run constantly and would bury everything else.
+- The name "system" can no longer be used for a new local account.
+
 ### 1.23.0
 - **Every power outage now alerts.** BattStat reads whether each UPS is actually on battery (APC, Eaton, CyberPower, and Tripp Lite cards that support the standard UPS MIB) instead of watching for its last transfer reason to change, which missed a second outage with the same cause. The "Back on Line Power" email arrives as soon as power returns and says how long it lasted. Self-tests don't alert. A UPS on battery shows as Critical on the dashboard, and the device panel and export show its power source.
 - Outages that begin and end between two polls are reported as a brief **Power Event** when the UPS records a new reason. Cards that don't report their output state use this method too.
@@ -599,7 +607,7 @@ Full bug and security review.
 - Multi-site management with per-site grouping
 - Role-based permissions with custom roles
 - LDAP / Active Directory authentication
-- Audit log and active session management
+- Audit log (user actions and system tasks) and active session management
 - SNMPv3 context support for Tripp Lite NMC5
 
 ### 1.0.0
