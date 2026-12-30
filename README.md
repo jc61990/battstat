@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.24.2**
+**Current version: 1.24.3**
 
 ---
 
@@ -324,6 +324,12 @@ Backs up the database (keeps 5 most recent), stops the service, syncs files, run
 
 ---
 
+## Publishing a release
+
+On GitHub: **Actions → Release → Run workflow**. It reads the version from `package.json`, builds `battstat-<version>.zip`, and publishes it with the changelog entries since the last release. It stops if that version is already released or the README doesn't match. No passwords or keys are stored: it uses GitHub's temporary token, limited to this repository's contents.
+
+---
+
 ## Useful commands
 
 ```bash
@@ -338,6 +344,9 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.24.3
+- One-click releases: a GitHub Actions workflow builds the zip and release notes and publishes them. It only runs when started by hand, only on `main`.
 
 ### 1.24.2
 - Quick install and upgrade instructions now clone to `~/battstat`, a folder that survives reboots, instead of `/tmp`. Added steps for installing and upgrading from a release zip.

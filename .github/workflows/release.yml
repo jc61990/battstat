@@ -1,0 +1,39 @@
+# Publishes a GitHub release for the version in package.json.
+# Run it by hand: Actions -> Release -> Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # create the tag and the release, nothing else
+    steps:
+      # Pinned to a commit, so a changed tag in that project cannot alter this build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build zip and release notes
+        run: bash scripts/build-release.sh "$RUNNER_TEMP/release"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          V="$(cat version)"
+          gh release create "v${V}" "battstat-${V}.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BattStat ${V}" --notes-file notes.md
