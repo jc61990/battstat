@@ -665,7 +665,9 @@ tr.clickable:hover td{background:var(--bg3)}
           </div>
           <div style="display:flex;gap:8px;margin-top:4px">
             <button class="primary" onclick="saveLdapConfig()">Save LDAP settings</button>
+            <button onclick="testLdap(this, false)">Test connection</button>
           </div>
+          <div id="ldap-conn-result" role="status" style="margin-top:10px;font-size:13px"></div>
           <div class="info-note">This server never joins the domain. Authentication uses a service account bind to search for the user DN, then binds as that user to verify their password. No computer account or domain membership is required.</div>
         </div>
 
@@ -684,12 +686,13 @@ tr.clickable:hover td{background:var(--bg3)}
         </div>
 
         <div class="card-section">
-          <div class="card-section-title">Test LDAP authentication</div>
+          <div class="card-section-title">Test a user</div>
+          <div style="font-size:13px;color:var(--text2);margin-bottom:12px">Enter only a username to see if the account is locked, disabled or expired. Add the password to test a full sign-in.</div>
           <div class="form-grid">
             <div class="form-row"><label>Test username</label><input type="text" id="ldap-test-user" placeholder="jsmith" autocomplete="off"></div>
-            <div class="form-row"><label>Test password</label><input type="password" id="ldap-test-pw" autocomplete="new-password"></div>
+            <div class="form-row"><label>Test password (optional)</label><input type="password" id="ldap-test-pw" autocomplete="new-password"></div>
           </div>
-          <button onclick="testLdap()">Run test</button>
+          <button onclick="testLdap(this, true)">Test user</button>
           <div id="ldap-test-result" style="margin-top:10px;font-size:13px;color:var(--text2)"></div>
         </div>
       </div>

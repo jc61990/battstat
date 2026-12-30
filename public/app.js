@@ -1974,40 +1974,42 @@ async function loadLdapConfig() {
   } catch(_) {}
 }
 
+const ldapForm = () => ({
+  enabled:           document.getElementById('ldap-enabled').checked,
+  url:               document.getElementById('ldap-url').value.trim(),
+  bind_dn:           document.getElementById('ldap-bind-dn').value.trim(),
+  bind_password:     document.getElementById('ldap-bind-pw').value,
+  search_base:       document.getElementById('ldap-base').value.trim(),
+  search_filter:     document.getElementById('ldap-filter').value.trim(),
+  tls_verify:        document.getElementById('ldap-tls').checked,
+  connect_timeout_ms:parseInt(document.getElementById('ldap-timeout').value)||5000,
+});
+
 async function saveLdapConfig() {
-  const body = {
-    enabled:           document.getElementById('ldap-enabled').checked,
-    url:               document.getElementById('ldap-url').value.trim(),
-    bind_dn:           document.getElementById('ldap-bind-dn').value.trim(),
-    bind_password:     document.getElementById('ldap-bind-pw').value,
-    search_base:       document.getElementById('ldap-base').value.trim(),
-    search_filter:     document.getElementById('ldap-filter').value.trim(),
-    tls_verify:        document.getElementById('ldap-tls').checked,
-    connect_timeout_ms:parseInt(document.getElementById('ldap-timeout').value)||5000,
-  };
   try {
-    await apiFetch('/auth/ldap/config',{method:'POST',body});
+    await apiFetch('/auth/ldap/config',{method:'POST',body:ldapForm()});
     toast('LDAP config saved','success');
     document.getElementById('ldap-bind-pw').value = '';
   } catch(e) { toast(e.message,'error'); }
 }
 
-async function testLdap() {
-  const username = document.getElementById('ldap-test-user').value.trim();
-  const password = document.getElementById('ldap-test-pw').value;
-  const resultEl = document.getElementById('ldap-test-result');
-  if (!username || !password) { toast('Enter test credentials','error'); return; }
-  resultEl.textContent = 'Testing…';
-  resultEl.style.color = 'var(--text2)';
+// Tests what is in the form right now, so a new bind password can be checked before saving it
+async function testLdap(btn, withUser) {
+  const out = document.getElementById(withUser ? 'ldap-test-result' : 'ldap-conn-result');
+  const body = { config: ldapForm() };
+  if (withUser) {
+    body.username = document.getElementById('ldap-test-user').value.trim();
+    body.password = document.getElementById('ldap-test-pw').value;
+    if (!body.username) { toast('Enter a username to test','error'); return; }
+  }
+  btn.disabled = true; out.style.color = 'var(--text2)'; out.textContent = 'Testing…';
   try {
-    const data = await apiFetch('/auth/ldap/test',{method:'POST',body:{username,password}});
-    if (data.success) {
-      resultEl.innerHTML = `<span style="color:var(--green-text)">✓ Success — ${esc(data.display_name)} (${esc(data.username)}) → role: ${esc(data.role_name||'none')}</span>`;
-    } else {
-      resultEl.innerHTML = `<span style="color:var(--red-text)">✗ ${esc(data.error)}</span>`;
-    }
-    document.getElementById('ldap-test-pw').value = '';
-  } catch(e) { resultEl.innerHTML = `<span style="color:var(--red-text)">Error: ${esc(e.message)}</span>`; }
+    const r = await apiFetch('/auth/ldap/test',{method:'POST',body});
+    out.innerHTML = r.steps.map(s => `<div style="padding:3px 0;overflow-wrap:anywhere"><span style="color:var(--${s.ok?'green':'red'}-text)">${s.ok?'✓':'✗'} <b>${esc(s.name)}</b></span> ${esc(s.detail)}</div>`).join('')
+      + (r.success && body.config.bind_password ? '<div style="padding-top:6px">The new bind password works. Click <b>Save LDAP settings</b> to keep it.</div>' : '');
+    if (withUser) document.getElementById('ldap-test-pw').value = '';
+  } catch(e) { out.innerHTML = `<span style="color:var(--red-text)">${esc(e.message)}</span>`; }
+  finally { btn.disabled = false; }
 }
 
 async function loadAuditLog() {

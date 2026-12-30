@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.18.0**
+**Current version: 1.19.0**
 
 ---
 
@@ -118,6 +118,8 @@ When a device fails v3 auth, BattStat cycles through these combinations in order
 PBKDF2-SHA256 passwords (310,000 iterations). Configurable session duration. Session-only or persistent.
 
 ### LDAP / Active Directory
+**Locked out?** If the Bind DN account's password changed, no AD user can sign in. On the server run `sudo node /opt/battstat/scripts/ldap-test.js` and enter the new password when asked. Use a dedicated service account for the Bind DN, not a person's account, so this doesn't happen at every password change.
+
 1. Binds using the service account
 2. Searches for the user's DN using the filter (default: `sAMAccountName={{username}}`)
 3. Re-binds as that user to verify their password
@@ -287,6 +289,13 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.19.0
+- **LDAP -> Test connection** button: checks the server, the Bind DN account and the directory search using the values in the form, so a new bind password can be tested before saving. **Test user** works with just a username (locked, disabled, expired, password last changed) or with a password for a full sign-in test. Each step shows pass/fail in plain language. Tests are rate-limited and audit-logged; the stored bind password is never sent to a changed server or Bind DN.
+- **Command-line LDAP repair** for when nobody can sign in: `sudo node /opt/battstat/scripts/ldap-test.js` tests the connection and can save a new bind password (typed hidden, stored encrypted).
+- The login page now says when Active Directory sign-in itself is broken instead of blaming the user's password.
+- Fix: AD errors for locked, expired, disabled and must-change-password accounts were all recorded as "Invalid credentials". The audit log now shows the real reason.
+- Fix: an unreachable LDAP server could leave a login attempt hanging.
 
 ### 1.18.0
 - **Reminder schedule** (Alert Settings -> Reminders): send reminder emails only on the weekdays you check, at a set time, e.g. Mon and Thu at 11:00. The page shows the next send time. Applies to every repeating alert, including battery age. New problems, power events and recoveries are still emailed immediately. Existing installs keep the current every-N-hours behaviour until changed.

@@ -4,7 +4,7 @@ const express  = require('express');
 const rateLimit = require('express-rate-limit');
 const router   = express.Router();
 const db       = require('../db');
-const { authenticateLdap } = require('./ldap');
+const { authenticateLdap, diagnoseLdap } = require('./ldap');
 const { requireAuth, requirePerm, getTokenFromRequest } = require('./middleware');
 
 function ok(res, data)         { res.json({ ok: true, data }); }
@@ -61,6 +61,11 @@ router.post('/login', loginLimiter, async (req, res) => {
     } else {
       const isNotConfigured = ldapResult.error.includes('not configured');
       db.auditLog(username, ip, 'LOGIN_FAILED', 'auth', isNotConfigured ? 'invalid_credentials' : ldapResult.error, false);
+      // The service account failed, so nobody can sign in with AD. Say so: it is not the user's password.
+      if (ldapResult.service) {
+        console.error('[ldap]', ldapResult.error);
+        return err(res, 'Active Directory sign-in is not working right now. Ask an administrator to check the LDAP settings.', 503);
+      }
       return err(res, 'Invalid username or password', 401);
     }
   }
@@ -240,23 +245,29 @@ router.post('/ldap/config', requirePerm('can_manage_users'), (req, res) => {
   } catch (e) { err(res, e.message); }
 });
 
-router.post('/ldap/test', requirePerm('can_manage_users'), async (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password) return err(res, 'Test username and password required');
-  const result = await authenticateLdap(username, password);
-  if (result.success) {
-    ok(res, {
-      success:      true,
-      username:     result.username,
-      display_name: result.display_name,
-      email:        result.email,
-      role_id:      result.role_id,
-      role_name:    result.role?.name,
-      groups:       result.memberOf?.slice(0, 20),
-    });
-  } else {
-    ok(res, { success: false, error: result.error });
-  }
+const ldapTestLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Too many tests. Wait a few minutes (repeated wrong passwords can lock the account)' },
+});
+// Tests the settings currently in the form, saved or not
+router.post('/ldap/test', requirePerm('can_manage_users'), ldapTestLimiter, async (req, res) => {
+  const b = req.body || {}, f = b.config || {}, saved = db.getLdapConfig() || {};
+  const cfg = { ...saved };
+  for (const k of ['url', 'bind_dn', 'search_base', 'search_filter']) if (typeof f[k] === 'string') cfg[k] = f[k].trim().slice(0, 1000);
+  if (f.tls_verify !== undefined) cfg.tls_verify = f.tls_verify ? 1 : 0;
+  if (f.connect_timeout_ms) cfg.connect_timeout_ms = Math.min(15000, Math.max(1000, parseInt(f.connect_timeout_ms) || 5000));
+  if (cfg.url && !/^ldaps?:\/\/[^\s/]+\/?$/i.test(cfg.url)) return err(res, 'Server URL must look like ldap://server:389 or ldaps://server:636');
+  if (f.bind_password && f.bind_password !== '********') cfg.bind_password = String(f.bind_password);
+  // never send the stored password to a server or account it was not saved for
+  else if (cfg.url !== saved.url || cfg.bind_dn !== saved.bind_dn || (saved.tls_verify && !cfg.tls_verify))
+    return err(res, 'Enter the bind password to test a changed server, Bind DN or TLS setting');
+  const username = String(b.username || '').trim().slice(0, 256), password = String(b.password || '');
+  if (password && !username) return err(res, 'Enter a username too');
+  try {
+    const r = await diagnoseLdap(cfg, username, password);
+    db.auditLog(req.session.username, req.ip, 'LDAP_TEST', username || 'service account', r.success ? 'ok' : (r.steps.find(s => !s.ok) || {}).detail || '', r.success);
+    ok(res, r);
+  } catch (e) { err(res, 'Test failed'); }
 });
 
 router.get('/ldap/groups', requirePerm('can_manage_users'), (req, res) => ok(res, db.getLdapGroupMaps()));
