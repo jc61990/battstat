@@ -17,6 +17,13 @@ function getAllowedSites(session) {
   return db.getAllowedSiteIds(session.user_id, session.user_type, session.role_id);
 }
 
+const canSeeSite = (req, siteId) => { const a = getAllowedSites(req.session); return !a || a.includes(Number(siteId)); };
+// Look up a device only if this user may see its site. "Not found" either way, so ids can't be probed.
+function visibleDevice(req, id) {
+  const d = db.getDevice(id);
+  return d && canSeeSite(req, d.site_id) ? d : null;
+}
+
 router.get('/sites', requireAuth, (req, res) => {
   const allowed = getAllowedSites(req.session);
   const sites = db.getSites();
@@ -74,7 +81,7 @@ router.get('/devices/:id', requireAuth, (req, res) => {
 router.post('/devices',     requirePerm('can_edit_devices'), (req, res) => {
   const { site_id, name, ip } = req.body;
   if (!site_id || !name?.trim() || !ip?.trim()) return err(res, 'site_id, name and ip are required');
-  if (!db.getSite(site_id)) return err(res, 'Site not found', 404);
+  if (!db.getSite(site_id) || !canSeeSite(req, site_id)) return err(res, 'Site not found', 404);
   try {
     const d = db.createDevice(req.body);
     db.auditLog(req.session.username, req.ip, 'CREATE_DEVICE', name, ip, true);
@@ -87,7 +94,8 @@ router.post('/devices',     requirePerm('can_edit_devices'), (req, res) => {
 router.put('/devices/:id',  requirePerm('can_edit_devices'), (req, res) => {
   const { site_id, name, ip } = req.body;
   if (!site_id || !name?.trim() || !ip?.trim()) return err(res, 'site_id, name and ip are required');
-  if (!db.getDevice(req.params.id)) return err(res, 'Device not found', 404);
+  if (!visibleDevice(req, req.params.id)) return err(res, 'Device not found', 404);
+  if (!db.getSite(site_id) || !canSeeSite(req, site_id)) return err(res, 'Site not found', 404);
   try {
     const d = db.updateDevice(req.params.id, req.body);
     db.auditLog(req.session.username, req.ip, 'UPDATE_DEVICE', name, ip, true);
@@ -98,7 +106,7 @@ router.put('/devices/:id',  requirePerm('can_edit_devices'), (req, res) => {
   }
 });
 router.delete('/devices/:id', requirePerm('can_edit_devices'), (req, res) => {
-  if (!db.getDevice(req.params.id)) return err(res, 'Device not found', 404);
+  if (!visibleDevice(req, req.params.id)) return err(res, 'Device not found', 404);
   try {
     db.deleteDevice(req.params.id);
     db.auditLog(req.session.username, req.ip, 'DELETE_DEVICE', req.params.id, '', true);
@@ -207,13 +215,19 @@ router.post('/devices/:id/ping', requirePerm('can_poll'), async (req, res) => {
   } catch (e) { err(res, e.message, e.message.startsWith('Please wait') ? 429 : 400); }
 });
 
-router.get('/poll/latest',         requireAuth,          (req, res) => ok(res, db.getLatestPollAll()));
+router.get('/poll/latest',         requireAuth,          (req, res) => {
+  const allowed = getAllowedSites(req.session);
+  if (!allowed) return ok(res, db.getLatestPollAll());
+  const mine = new Set(allowed.flatMap(s => db.getDevices(s)).map(d => d.id));
+  ok(res, db.getLatestPollAll().filter(p => mine.has(p.device_id)));
+});
 router.get('/poll/history/:id',    requireAuth,          (req, res) => {
-  const limit = Math.min(parseInt(req.query.limit)||288, 1440);
+  if (!visibleDevice(req, req.params.id)) return err(res, 'Not found', 404);
+  const limit = Math.max(1, Math.min(parseInt(req.query.limit)||288, 1440));
   ok(res, db.getPollHistory(req.params.id, limit));
 });
 router.post('/poll/device/:id',    requirePerm('can_poll'), async (req, res) => {
-  if (!db.getDevice(req.params.id)) return err(res, 'Device not found', 404);
+  if (!visibleDevice(req, req.params.id)) return err(res, 'Device not found', 404);
   try { ok(res, await pollSingleDevice(req.params.id)); }
   catch (e) { err(res, e.message); }
 });

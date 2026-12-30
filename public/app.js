@@ -1407,7 +1407,8 @@ function connectWs() {
     document.getElementById('ws-status').textContent = 'Live';
   };
 
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
+    if (ev.code === 4401) { location.href = '/login'; return; }   // signed out or session expired
     state.wsOk = false;
     document.getElementById('ws-dot').className = 'ws-dot disconnected';
     document.getElementById('ws-status').textContent = 'Reconnecting…';

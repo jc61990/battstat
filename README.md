@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.20.0**
+**Current version: 1.21.0**
 
 ---
 
@@ -163,6 +163,7 @@ Configured under **Alerting** in the Admin section (requires Administrator role)
 
 **Behavior:**
 - Alert fires immediately on status change
+- Reminders are combined into one summary email per person, grouped by site, listing only the sites that person receives alerts for
 - Reminders repeat while the condition persists, in one of two modes (Alert Settings -> Reminders):
   - **Every few hours**: after the configured interval (default 24h; battery age repeats weekly)
   - **Only on certain days**: on the weekdays you check, at the time you set (server time zone), e.g. Mon and Thu at 11:00. If the service is down at that time, reminders still go out if it is back within 2 hours; otherwise they wait for the next scheduled day
@@ -289,6 +290,11 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.21.0
+- **Security: site restrictions are now enforced everywhere.** Users limited to certain sites could still reach other sites' data outside the normal pages: latest and historical poll data through the API, live updates pushed to the browser, manual polling, and (with edit permission) adding, changing, moving or deleting devices. All of these now check the user's sites. Live updates also stop as soon as a session ends.
+- **Reminder summaries**: reminder emails are combined into one per person, grouped by site with critical devices first, instead of one email per device. New problems are still emailed individually and immediately. If the mail server is unreachable, the summary is retried every 10 minutes.
+- Device details in alert emails are now HTML-escaped.
 
 ### 1.20.0
 - **Network management card (NMC) details**: model and running firmware are read from the standard SNMP description field, which was already part of every poll (no extra network traffic). New sortable **NMC** column on All Devices; model, firmware, AOS, boot monitor and serial in the device panel; also searchable and in the Excel export. Works for APC cards; other vendors show their raw description in the device panel.

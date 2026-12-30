@@ -432,6 +432,10 @@ module.exports = {
     if (s) db.prepare('UPDATE sessions SET last_seen=unixepoch() WHERE token=?').run(token);
     return s || null;
   },
+  // Same as getSession but does not count as activity (used for background live updates)
+  peekSession(token) {
+    return db.prepare('SELECT s.user_id,s.user_type,s.role_id FROM sessions s JOIN roles r ON s.role_id=r.id WHERE s.token=? AND s.expires_at>unixepoch()').get(token) || null;
+  },
   renewSession(token, ttlSecs) {
     db.prepare('UPDATE sessions SET expires_at=unixepoch()+? WHERE token=?').run(ttlSecs, token);
   },

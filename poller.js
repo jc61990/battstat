@@ -1,6 +1,7 @@
 'use strict';
 
 const snmp = require('net-snmp');
+const db = require('./db');
 const { getDevices, getDevice, getSnmpConfig, savePollResult, pruneOldPolls, autoFillPartNumber, autoFillBatteryInstalled, saveNmcInfo, setDiscoveredSnmpVersion, setDiscoveredSnmpAuth } = require('./db');
 const { runAlertCheck } = require('./alerter');
 const { parseNmc } = require('./nmc');
@@ -9,14 +10,26 @@ let pollTimer  = null;
 let wsClients  = new Set();
 let isPolling  = false;
 
-function registerWsClient(ws)   { wsClients.add(ws); }
+function registerWsClient(ws, token) { ws.bsToken = token; wsClients.add(ws); }
 function unregisterWsClient(ws) { wsClients.delete(ws); }
 function getWsClientCount() { return wsClients.size; }
 
-function broadcast(event, data) {
-  const msg = JSON.stringify({ event, data });
+// Every item is about one device. Each browser only gets devices from sites its user may see;
+// access is re-checked on every send, so signing out or a role change takes effect immediately.
+function broadcast(event, items) {
+  if (!wsClients.size) return;
+  const siteOf = new Map(getDevices().map(d => [d.id, d.site_id]));
+  const full = JSON.stringify({ event, data: items });
   for (const ws of wsClients) {
-    try { if (ws.readyState === 1) ws.send(msg); } catch (_) {}
+    try {
+      if (ws.readyState !== 1) continue;
+      const session = ws.bsToken && db.peekSession(ws.bsToken);
+      if (!session) { ws.close(4401, 'Session ended'); continue; }
+      const allowed = db.getAllowedSiteIds(session.user_id, session.user_type, session.role_id);
+      if (!allowed) { ws.send(full); continue; }
+      const mine = items.filter(i => allowed.includes(siteOf.get(i.device_id)));
+      if (mine.length) ws.send(JSON.stringify({ event, data: mine }));
+    } catch (e) { console.error('[ws] send failed:', e.message); }
   }
 }
 

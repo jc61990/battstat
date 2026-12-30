@@ -3,6 +3,8 @@ const db = require('./db');
 const { sendAlert } = require('./mailer');
 const schedule = require('./schedule');
 
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 const OFFLINE_THRESHOLD = 2;
 
 const POWER_EVENT_REASONS = new Set([
@@ -46,12 +48,12 @@ function header(color, emoji, title, subtitle) {
 
 function deviceTable(device, site, poll, dashboardUrl) {
   const rows = [
-    ['Device', `<strong style="font-size:14px">${device.name}</strong>`],
-    ['Site', `${site?.name || '—'}${device.floor ? ` · <span style="color:#6b7280">Floor ${device.floor}</span>` : ''}`],
-    ['IP Address', `<span style="font-family:monospace;font-size:13px">${device.ip}</span>`],
-    (poll?.model_snmp || device.model) ? ['Model', poll?.model_snmp || device.model] : null,
-    device.part_number ? ['Replacement Part', `<span style="font-family:monospace;background:#f3f4f6;padding:1px 5px;border-radius:3px;font-size:12px">${device.part_number}</span>`] : null,
-    device.battery_installed ? ['Battery Installed', device.battery_installed] : null,
+    ['Device', `<strong style="font-size:14px">${esc(device.name)}</strong>`],
+    ['Site', `${esc(site?.name || '—')}${device.floor ? ` · <span style="color:#6b7280">Floor ${esc(device.floor)}</span>` : ''}`],
+    ['IP Address', `<span style="font-family:monospace;font-size:13px">${esc(device.ip)}</span>`],
+    (poll?.model_snmp || device.model) ? ['Model', esc(poll?.model_snmp || device.model)] : null,
+    device.part_number ? ['Replacement Part', `<span style="font-family:monospace;background:#f3f4f6;padding:1px 5px;border-radius:3px;font-size:12px">${esc(device.part_number)}</span>`] : null,
+    device.battery_installed ? ['Battery Installed', esc(device.battery_installed)] : null,
   ].filter(Boolean);
   return `<div style="padding:10px 20px;border-bottom:1px solid #e5e7eb">
     <table style="width:100%;border-collapse:collapse">
@@ -124,9 +126,7 @@ function buildSubject(prefix, device, site, reason) {
   return `${prefix}: ${device.name}${sitePart}${floorPart}${reasonPart}`;
 }
 
-function buildStatusEmail(device, site, poll, status, isReminder) {
-  const color = STATUS_COLOR[status];
-  const label = STATUS_LABEL[status];
+function statusReasons(poll, status) {
   const reasons = [];
 
   if (status === 'unreachable') {
@@ -150,6 +150,13 @@ function buildStatusEmail(device, site, poll, status, isReminder) {
     if (['batteryLow','batteryInFaultCondition','batteryDepleted'].includes(st))
       reasons.push(['⚠️', `UPS reports: ${st}`]);
   }
+  return reasons;
+}
+
+function buildStatusEmail(device, site, poll, status, isReminder) {
+  const color = STATUS_COLOR[status];
+  const label = STATUS_LABEL[status];
+  const reasons = statusReasons(poll, status);
 
   const firstReason = reasons[0]?.[1] || label;
   const subject = buildSubject(
@@ -202,6 +209,75 @@ function buildSimpleEmail(device, site, poll, emoji, color, title, items, note) 
   };
 }
 
+// ── Reminder summary: one email per person, grouped by site ────────────────────
+const SEVERITY = ['red', 'yellow', 'unreachable'];
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function buildDigest(items) {
+  // a device can be due for several reasons: list it once, at its worst severity
+  const devs = new Map();
+  for (const it of items) {
+    const d = devs.get(it.device.id) || { ...it, reasons: [] };
+    if (SEVERITY.indexOf(it.status) < SEVERITY.indexOf(d.status)) { d.status = it.status; d.label = it.label; }
+    for (const r of it.reasons) if (!d.reasons.includes(r)) d.reasons.push(r);
+    devs.set(it.device.id, d);
+  }
+  // "High temperature: 41°C" is redundant next to "High temperature: 41°C (limit 35°C)"
+  for (const d of devs.values()) d.reasons = d.reasons.filter(r => !d.reasons.some(x => x !== r && x.startsWith(r)));
+  const list = [...devs.values()];
+  const n = (s) => list.filter(d => d.status === s).length;
+  const counts = [[n('red'), 'critical'], [n('yellow'), 'warning'], [n('unreachable'), 'not responding']].filter(c => c[0]).map(c => c.join(' ')).join(', ');
+  const sites = new Map();
+  for (const d of list) { const k = d.site?.name || 'No site'; if (!sites.has(k)) sites.set(k, []); sites.get(k).push(d); }
+  const cell = 'padding:8px 0;border-top:1px solid #e5e7eb;vertical-align:top;font-size:13px';
+  const body = [...sites].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })).map(([name, ds]) => `
+    <div style="padding:14px 20px 4px">
+      <div style="font-size:15px;font-weight:700;color:#111;margin-bottom:6px">${esc(name)} <span style="font-weight:400;font-size:13px;color:#6b7280">${plural(ds.length, 'device')}</span></div>
+      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${ds
+        .sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status) || a.device.name.localeCompare(b.device.name, undefined, { numeric: true }))
+        .map(d => `<tr>
+        <td style="${cell};width:92px;font-weight:700;color:${STATUS_COLOR[d.status]}">${esc(d.label)}</td>
+        <td style="${cell};color:#374151"><strong style="color:#111">${esc(d.device.name)}</strong>
+          <span style="color:#6b7280">${d.device.floor ? `Floor ${esc(d.device.floor)}, ` : ''}${esc(d.device.ip)}</span>
+          ${d.reasons.map(r => `<div style="margin-top:2px">${esc(r)}</div>`).join('')}</td></tr>`).join('')}</table>
+    </div>`).join('');
+  const url = /^https?:\/\/[^\s"'<>]+$/.test(process.env.ALLOWED_ORIGIN || '') ? process.env.ALLOWED_ORIGIN : '';
+  const total = plural(list.length, 'device') + (list.length === 1 ? ' still needs attention' : ' still need attention');
+  return {
+    subject: `[Reminder] BattStat: ${total} (${counts})`,
+    html: wrap(header(n('red') ? STATUS_COLOR.red : n('yellow') ? STATUS_COLOR.yellow : STATUS_COLOR.unreachable, '⏰', total, counts) + body
+      + (url ? `<div style="padding:12px 20px 18px"><a href="${url}" style="color:#185fa5;font-size:13px">Open BattStat</a></div>` : '<div style="height:12px"></div>') + footer()),
+  };
+}
+
+let _retryAt = 0;   // after a mail failure, wait before trying the summary again
+
+async function sendDigests(cfg, items, now) {
+  const people = new Map(), bySite = new Map();
+  for (const it of items) {
+    const sid = it.device.site_id;
+    if (!bySite.has(sid)) bySite.set(sid, db.getAlertRecipientsForSite(sid, cfg.recipients));
+    for (const to of bySite.get(sid)) {
+      const k = to.toLowerCase();
+      if (!people.has(k)) people.set(k, { to, items: [] });
+      people.get(k).items.push(it);
+    }
+  }
+  let sent = 0, lastError = '';
+  for (const p of people.values()) {
+    const mail = buildDigest(p.items);
+    try { await sendAlert({ ...cfg, recipients: p.to }, mail.subject, mail.html); sent++; }
+    catch (e) { lastError = e.message; console.error(`[alerter] reminder summary to ${p.to} failed:`, e.message); }
+  }
+  if (people.size && !sent) {          // mail server down: nothing is marked as reminded, so it is tried again
+    _retryAt = now + 600;
+    console.error('[alerter] no reminder summary could be sent, retrying in 10 minutes:', lastError);
+    return;
+  }
+  for (const it of items) { it.mark(); db.logAlertHistory(it.device.id, 'reminder summary', it.reasons[0] || it.label); }
+  console.log(`[alerter] reminder summary: ${items.length} item(s), ${sent} of ${people.size} recipient(s)`);
+}
+
 async function fire(cfg, email, label, deviceName, deviceId, siteIdArg) {
   try {
     const dev = deviceId ? db.getDevice(deviceId) : null;
@@ -236,6 +312,9 @@ async function checkAll(pollResults) {
   const now     = Math.floor(Date.now() / 1000);
   // first alert goes out straight away; repeats follow the interval or the weekly schedule
   const due = (last, intervalSec) => !last || schedule.reminderDue(cfg, last, now, intervalSec);
+
+  const reminders = [];   // repeats are collected here and sent as one summary per person
+  const remind = (device, site, status, label, reasons, mark) => { if (now >= _retryAt) reminders.push({ device, site, status, label, reasons, mark }); };
 
   for (const result of pollResults) {
     const device = devices.find(d => d.id === result.device_id);
@@ -330,13 +409,17 @@ async function checkAll(pollResults) {
         if (ageYears >= maxYears) {
           const lastAlerted = state?.age_alerted_at || 0;
           if (due(lastAlerted, 7 * 86400)) { // weekly, or on the reminder schedule
+            const mark = () => db.updateAlertStateField(device.id, 'age_alerted_at', now);
+            if (lastAlerted) remind(device, site, 'yellow', 'Warning', [`Battery is ${ageYears.toFixed(1)} years old (limit ${maxYears}), installed ${device.battery_installed}`], mark);
+            else {
             const email = buildSimpleEmail(device, site, poll, '🗓️', '#d97706', 'Battery Age Exceeded',
               [['🗓️', `Battery installed: ${device.battery_installed}`],
                ['📊', `Age: ${ageYears.toFixed(1)} years (threshold: ${maxYears} years)`],
                device.part_number ? ['🔩', `Replacement part: ${device.part_number}`] : null].filter(Boolean),
               `⚠️ This battery has exceeded the recommended replacement interval of ${maxYears} years.`);
             await fire(cfg, email, 'battery age', device.name, device.id);
-            db.updateAlertStateField(device.id, 'age_alerted_at', now);
+            mark();
+            }
             state = db.getAlertState(device.id);
           }
         }
@@ -348,13 +431,17 @@ async function checkAll(pollResults) {
       const threshold = parseInt(cfg.high_load_threshold) || 80;
       const loadAlertedAt = state?.load_alerted_at || 0;
       if (poll.output_load >= threshold && due(loadAlertedAt)) {
+        const mark = () => db.updateAlertStateField(device.id, 'load_alerted_at', now);
+        if (loadAlertedAt) remind(device, site, 'yellow', 'Warning', [`High output load: ${poll.output_load}% (limit ${threshold}%)`], mark);
+        else {
         const email = buildSimpleEmail(device, site, poll, '📊', '#d97706', 'High Output Load',
           [['📊', `Output load: <strong>${poll.output_load}%</strong> (threshold: ${threshold}%)`],
            poll.batt_capacity !== null ? ['🔋', `Battery charge: ${poll.batt_capacity}%`] : null,
            poll.batt_run_time  !== null ? ['⏱️', `Estimated runtime: ${poll.batt_run_time} minutes`] : null].filter(Boolean),
           '⚠️ High load increases battery drain rate and reduces runtime in the event of a power failure.');
         await fire(cfg, email, 'high load', device.name, device.id);
-        db.updateAlertStateField(device.id, 'load_alerted_at', now);
+        mark();
+        }
         state = db.getAlertState(device.id);
       } else if (poll.output_load < threshold) {
         db.clearAlertStateField(device.id, 'load_alerted_at');
@@ -366,12 +453,16 @@ async function checkAll(pollResults) {
       const threshold = parseInt(cfg.high_temp_threshold) || 35;
       const tempAlertedAt = state?.temp_alerted_at || 0;
       if (poll.batt_temperature >= threshold && due(tempAlertedAt)) {
+        const mark = () => db.updateAlertStateField(device.id, 'temp_alerted_at', now);
+        if (tempAlertedAt) remind(device, site, 'yellow', 'Warning', [`High temperature: ${poll.batt_temperature}°C (limit ${threshold}°C)`], mark);
+        else {
         const email = buildSimpleEmail(device, site, poll, '🌡️', '#d97706', 'High Temperature',
           [['🌡️', `Battery temperature: <strong>${poll.batt_temperature}°C</strong> (threshold: ${threshold}°C)`],
            poll.batt_capacity !== null ? ['🔋', `Battery charge: ${poll.batt_capacity}%`] : null].filter(Boolean),
           '⚠️ Elevated temperature reduces battery life and increases the risk of failure.');
         await fire(cfg, email, 'high temp', device.name, device.id);
-        db.updateAlertStateField(device.id, 'temp_alerted_at', now);
+        mark();
+        }
         state = db.getAlertState(device.id);
       } else if (poll.batt_temperature < threshold) {
         db.clearAlertStateField(device.id, 'temp_alerted_at');
@@ -385,13 +476,17 @@ async function checkAll(pollResults) {
       const lastPoll = poll.polled_at;
       if ((now - lastPoll) > staleThreshold && due(staleAlertedAt)) {
         const hoursAgo = Math.round((now - lastPoll) / 3600);
+        const mark = () => db.updateAlertStateField(device.id, 'stale_alerted_at', now);
+        if (staleAlertedAt) remind(device, site, 'yellow', 'Warning', [`Last successful poll ${hoursAgo} hours ago`], mark);
+        else {
         const email = buildSimpleEmail(device, site, poll, '🕐', '#6b7280', 'Device Not Polling',
           [['🕐', `Last successful poll: ${hoursAgo} hour${hoursAgo !== 1 ? 's' : ''} ago`],
            ['🌐', `IP: ${device.ip}`],
            ['📡', 'Device may be unreachable or SNMP may be misconfigured']],
           null);
         await fire(cfg, email, 'stale', device.name, device.id);
-        db.updateAlertStateField(device.id, 'stale_alerted_at', now);
+        mark();
+        }
         state = db.getAlertState(device.id);
       } else if ((now - lastPoll) < staleThreshold) {
         db.clearAlertStateField(device.id, 'stale_alerted_at');
@@ -418,13 +513,18 @@ async function checkAll(pollResults) {
     const alreadyAlerted = state?.alerted_status === status;
     const reminderDue    = alreadyAlerted && schedule.reminderDue(cfg, state.last_alerted_at, now);
 
-    if (!alreadyAlerted || reminderDue) {
+    if (reminderDue) {
+      const noSnmp = status === 'unreachable' && String(poll.raw_error || '').startsWith('SNMP not responding (device is up');
+      remind(device, site, status, noSnmp ? 'No SNMP' : STATUS_LABEL[status], statusReasons(poll, status).map(x => x[1]), () => db.markAlerted(device.id, status));
+    } else if (!alreadyAlerted) {
       const label = STATUS_LABEL[status];
-      const email = buildStatusEmail(device, site, poll, status, reminderDue);
+      const email = buildStatusEmail(device, site, poll, status, false);
       await fire(cfg, email, `status ${label}`, device.name, undefined, device.site_id);
       db.markAlerted(device.id, status);
     }
   }
+
+  if (reminders.length) await sendDigests(cfg, reminders, now);
 }
 
-module.exports = { runAlertCheck };
+module.exports = { runAlertCheck, buildDigest };

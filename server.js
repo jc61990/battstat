@@ -117,8 +117,8 @@ const wss = new WebSocketServer({
   },
 });
 
-wss.on('connection', (ws) => {
-  registerWsClient(ws);
+wss.on('connection', (ws, req) => {
+  registerWsClient(ws, getTokenFromRequest(req));
   ws.on('close',   () => unregisterWsClient(ws));
   ws.on('error',   () => unregisterWsClient(ws));
   ws.on('message', () => {});
