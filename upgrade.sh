@@ -21,7 +21,7 @@ usage() {
   echo ""
   echo "Examples:"
   echo "  sudo bash upgrade.sh                      # auto-detects source (git pull or script dir)"
-  echo "  sudo bash upgrade.sh --from /tmp/battstat # upgrade from extracted zip"
+  echo "  sudo bash upgrade.sh --from ~/battstat    # upgrade from extracted zip"
 }
 
 while [[ $# -gt 0 ]]; do

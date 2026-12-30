@@ -641,6 +641,10 @@ print_useful_commands() {
   echo "  systemctl status ${SERVICE_NAME}            # service status"
   echo "  systemctl restart ${SERVICE_NAME}           # restart"
   echo "  node ${APP_DIR}/scripts/create-admin.js    # add admin user"
-  echo "  sudo bash ${APP_DIR}/upgrade.sh             # upgrade to latest"
+  if [ -n "${SCRIPT_DIR:-}" ] && is_git_repo "$SCRIPT_DIR"; then
+    echo "  cd ${SCRIPT_DIR} && git pull && sudo bash upgrade.sh   # upgrade to latest"
+  else
+    echo "  Upgrade: unzip a newer release and run 'sudo bash upgrade.sh' in its folder"
+  fi
   echo "  sudo bash ${APP_DIR}/uninstall.sh           # uninstall"
 }

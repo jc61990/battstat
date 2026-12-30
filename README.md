@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.24.1**
+**Current version: 1.24.2**
 
 ---
 
@@ -72,13 +72,20 @@ Everything below is made-up demo data.
 ## Quick install
 
 ```bash
-# From git (recommended — enables git-based upgrades)
-git clone https://github.com/jc61990/battstat.git /tmp/battstat
-sudo bash /tmp/battstat/install.sh
+# From git (recommended)
+git clone https://github.com/jc61990/battstat.git ~/battstat
+cd ~/battstat
+sudo bash install.sh
+```
 
-# From zip
-unzip battstat.zip -d /tmp
-sudo bash /tmp/battstat/install.sh
+Keep the `~/battstat` folder: upgrades are pulled into it. Don't clone into `/tmp`, which is wiped on reboot. The app itself runs from `/opt/battstat`.
+
+No git on the server? Download `battstat-<version>.zip` from [Releases](https://github.com/jc61990/battstat/releases/latest), then:
+
+```bash
+unzip battstat-<version>.zip -d ~
+cd ~/battstat
+sudo bash install.sh
 ```
 
 The installer prompts whether to set up an nginx HTTPS reverse proxy. If yes, it asks for a hostname, generates a self-signed certificate, writes the nginx config, and updates the service file automatically.
@@ -298,8 +305,18 @@ Set in `/etc/systemd/system/battstat.service`:
 ## Upgrading
 
 ```bash
-cd /path/to/battstat-source
-sudo git pull
+cd ~/battstat
+git pull
+sudo bash upgrade.sh
+```
+
+Lost the folder, or cloned into `/tmp` originally? Clone it again to `~/battstat` and run `sudo bash upgrade.sh` there. Your data and settings live in `/opt/battstat` and are kept.
+
+Installed from a zip? Download the new one from [Releases](https://github.com/jc61990/battstat/releases/latest), then:
+
+```bash
+unzip -o battstat-<version>.zip -d ~
+cd ~/battstat
 sudo bash upgrade.sh
 ```
 
@@ -313,7 +330,7 @@ Backs up the database (keeps 5 most recent), stops the service, syncs files, run
 journalctl -u battstat -f                        # live logs
 systemctl restart battstat                        # restart
 node /opt/battstat/scripts/create-admin.js       # add admin user
-sudo bash /opt/battstat/upgrade.sh               # upgrade
+cd ~/battstat && git pull && sudo bash upgrade.sh # upgrade
 sudo bash /opt/battstat/uninstall.sh             # uninstall (keeps DB)
 sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ```
@@ -321,6 +338,10 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.24.2
+- Quick install and upgrade instructions now clone to `~/battstat`, a folder that survives reboots, instead of `/tmp`. Added steps for installing and upgrading from a release zip.
+- The installer's closing message shows the upgrade command for the folder you installed from.
 
 ### 1.24.1
 - A mail relay with no login and no encryption (typically port 25 on an internal network) is now shown as **Internal relay, no encryption** in Alert Settings and the audit log, instead of a warning and a failure. Servers that use a login, or whose certificate has a problem, still show a warning.
