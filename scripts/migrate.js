@@ -335,6 +335,13 @@ apply(25, 'devices_nmc_info', (db) => {
     if (!cols.includes(c)) db.exec(`ALTER TABLE devices ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
 });
 
+// Last time a device actually answered. Kept on the device so it survives poll-history pruning.
+apply(26, 'devices_last_seen', (db) => {
+  const cols = db.prepare('PRAGMA table_info(devices)').all().map(c => c.name);
+  if (!cols.includes('last_seen')) db.exec('ALTER TABLE devices ADD COLUMN last_seen INTEGER');
+  db.exec('UPDATE devices SET last_seen=(SELECT MAX(polled_at) FROM poll_results p WHERE p.device_id=devices.id AND p.reachable=1)');
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

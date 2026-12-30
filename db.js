@@ -303,6 +303,7 @@ module.exports = {
   deleteDevice(id) { return db.prepare('DELETE FROM devices WHERE id=?').run(id); },
 
   savePollResult(deviceId, data) {
+    if (data.reachable) db.prepare('UPDATE devices SET last_seen=unixepoch() WHERE id=?').run(deviceId);
     return db.prepare(`INSERT INTO poll_results
       (device_id,reachable,batt_capacity,batt_status,batt_replace_date,batt_run_time,
        batt_temperature,input_voltage,output_voltage,output_load,model_snmp,serial_snmp,

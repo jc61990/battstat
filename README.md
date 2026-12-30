@@ -2,7 +2,38 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.21.0**
+**Current version: 1.21.2**
+
+---
+
+## Screenshots
+
+All names, sites, addresses and serial numbers below are randomly generated sample data.
+
+![Overview dashboard](docs/screenshots/overview.png)
+
+<details>
+<summary><b>See every page</b></summary>
+
+| **All Devices** | **Device details** |
+|---|---|
+| ![All Devices](docs/screenshots/devices.png) | ![Device details](docs/screenshots/device-details.png) |
+| **Alerts** | **Sites** |
+| ![Alerts](docs/screenshots/alerts.png) | ![Sites](docs/screenshots/sites.png) |
+| **SNMP settings** | **Alert settings** |
+| ![SNMP settings](docs/screenshots/snmp-settings.png) | ![Alert settings](docs/screenshots/alert-settings.png) |
+| **Local users** | **Roles** |
+| ![Local users](docs/screenshots/users.png) | ![Roles](docs/screenshots/roles.png) |
+| **LDAP / Active Directory** | **Audit log** |
+| ![LDAP / Active Directory](docs/screenshots/ldap.png) | ![Audit log](docs/screenshots/audit-log.png) |
+| **System overview** | **Database tools** |
+| ![System overview](docs/screenshots/system.png) | ![Database tools](docs/screenshots/system-database.png) |
+| **SSL certificate** | **Sign in** |
+| ![SSL certificate](docs/screenshots/system-ssl.png) | ![Sign in](docs/screenshots/login.png) |
+| **Overview, light theme** |   |
+| ![Overview, light theme](docs/screenshots/overview-light.png) |   |
+
+</details>
 
 ---
 
@@ -290,6 +321,13 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.21.2
+- Fix: **Last seen** showed the last poll attempt, so devices that had been offline for weeks still said "1m ago". It now shows the last time the device actually answered SNMP (hover for the exact time), on All Devices, Alerts and the device panel. The column is sortable, and the Excel export has both Last Seen and Last Poll Attempt.
+- Migration 26: `devices.last_seen`, filled in from the existing poll history. History only goes back 30 days, so devices silent for longer show "No record" until they answer again.
+
+### 1.21.1
+- README: screenshots of every page (`docs/screenshots/`), made with randomly generated sample data.
 
 ### 1.21.0
 - **Security: site restrictions are now enforced everywhere.** Users limited to certain sites could still reach other sites' data outside the normal pages: latest and historical poll data through the API, live updates pushed to the browser, manual polling, and (with edit permission) adding, changing, moving or deleting devices. All of these now check the user's sites. Live updates also stop as soon as a session ends.

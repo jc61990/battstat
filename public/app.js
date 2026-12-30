@@ -131,6 +131,17 @@ function fmtTs(unix) {
   return d.toLocaleDateString();
 }
 
+// When the device last ANSWERED (polls that got no reply don't count)
+function fmtSeen(d) {
+  if (!d?.last_seen) return '<span title="No SNMP reply in the history BattStat has kept (30 days)">No record</span>';
+  const days = Math.floor((Date.now() / 1000 - d.last_seen) / 86400);
+  return `<span title="${esc(new Date(d.last_seen * 1000).toLocaleString())}">${days >= 1 ? `${days}d ago` : fmtTs(d.last_seen)}</span>`;
+}
+function markSeen(id, reachable) {
+  const d = reachable && state.devices.find(x => x.id === id);
+  if (d) d.last_seen = Math.floor(Date.now() / 1000);
+}
+
 function battStatus(poll, device) {
   if (!poll || !poll.reachable) return 'unreachable';
   const alerts = getAlerts(poll, device);
@@ -455,7 +466,7 @@ function loadAlertsPage() {
         <span style="flex:1"></span>
         ${d.floor ? `<span style="font-size:11px;color:var(--text3)">${esc(d.floor)}</span>` : ''}
         <span style="font-size:11px;font-family:monospace;color:var(--text3)">${esc(d.ip)}</span>
-        <span style="font-size:10px;color:var(--text3)">${fmtTs(p?.polled_at)}</span>
+        <span style="font-size:10px;color:var(--text3)">${fmtSeen(d)}</span>
       </div>
       <!-- Row 2: model + part + metrics -->
       <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
@@ -679,6 +690,7 @@ function exportDevicesXlsx() {
       case 'ip':     av = a.ip.split('.').map(n=>n.padStart(3,'0')).join('.'); bv = b.ip.split('.').map(n=>n.padStart(3,'0')).join('.'); break;
       case 'replace':av = a.battery_installed||'z'; bv = b.battery_installed||'z'; break;
       case 'model':  av = (pa?.model_snmp||a.model||'').toLowerCase(); bv = (pb?.model_snmp||b.model||'').toLowerCase(); break;
+      case 'seen': av = a.last_seen || 0; bv = b.last_seen || 0; break;
       case 'nmc': { const k = x => `${x.nmc_model} ${x.nmc_firmware}`.trim(); if (!k(a) || !k(b)) return !k(a) - !k(b); return _sortDir * k(a).localeCompare(k(b), undefined, { numeric: true }); }
       default: return 0;
     }
@@ -712,7 +724,8 @@ function exportDevicesXlsx() {
       'Last Self Test':   p?.self_test_result || '',
       'Last Self Test Date': p?.self_test_date || '',
       'Last Transfer':    p?.last_xfer_reason || '',
-      'Last Polled':      p?.polled_at ? new Date(p.polled_at * 1000).toLocaleString() : '',
+      'Last Seen':        d.last_seen ? new Date(d.last_seen * 1000).toLocaleString() : '',
+      'Last Poll Attempt': p?.polled_at ? new Date(p.polled_at * 1000).toLocaleString() : '',
       'SNMP Version':     d.snmp_version || '',
       'UPS Firmware':     p?.firmware || '',
       'NMC Model':        d.nmc_model || '',
@@ -761,6 +774,7 @@ function renderDeviceTable() {
       case 'replace':
       case 'installed': av = a.battery_installed || 'z'; bv = b.battery_installed || 'z'; break;
       case 'model': av = (pa?.model_snmp || a.model || '').toLowerCase(); bv = (pb?.model_snmp || b.model || '').toLowerCase(); break;
+      case 'seen': av = a.last_seen || 0; bv = b.last_seen || 0; break;
       case 'nmc': { const k = x => `${x.nmc_model} ${x.nmc_firmware}`.trim(); if (!k(a) || !k(b)) return !k(a) - !k(b); return _sortDir * k(a).localeCompare(k(b), undefined, { numeric: true }); }
       default: return 0;
     }
@@ -807,7 +821,7 @@ function renderDeviceTable() {
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p?.model_snmp || d.model || '')}">${esc(p?.model_snmp || d.model || '—')}</td>
       <td style="white-space:nowrap">${d.nmc_model || d.nmc_firmware ? `${esc(d.nmc_model || 'Unknown')}<div style="font-size:11px;color:var(--text2)">${d.nmc_firmware ? 'v' + esc(d.nmc_firmware) : ''}</div>` : '—'}</td>
       <td class="mono" style="font-size:11px">${esc(d.part_number || '—')}</td>
-      <td class="last-seen">${fmtTs(p?.polled_at)}</td>
+      <td class="last-seen">${fmtSeen(d)}</td>
       <td onclick="event.stopPropagation()">
         <div style="display:flex;gap:4px">
           ${currentUser?.permissions?.can_edit_devices ? `<button class="sm" onclick="openEditDevice(${d.id})">Edit</button>` : ''}
@@ -960,7 +974,8 @@ function openDrawer(deviceId) {
       <div class="dp-row"><span class="dp-key">Battery installed</span><span class="dp-val">${fmtDate(d.battery_installed)}</span></div>
       <div class="dp-row"><span class="dp-key">Expected replace</span><span class="dp-val">${fmtDate(installed4yr)}</span></div>
       <div class="dp-row"><span class="dp-key">UPS replace date</span><span class="dp-val">${fmtDate(p?.batt_replace_date)}</span></div>
-      <div class="dp-row"><span class="dp-key">Last polled</span><span class="dp-val">${fmtTs(p?.polled_at)}</span></div>
+      <div class="dp-row"><span class="dp-key">Last seen (SNMP reply)</span><span class="dp-val">${fmtSeen(d)}</span></div>
+      <div class="dp-row"><span class="dp-key">Last poll attempt</span><span class="dp-val">${fmtTs(p?.polled_at)}</span></div>
     </div>
 
     ${d.notes ? `<div class="dp-sec"><div class="dp-sec-title">Notes</div><div style="font-size:12px;color:var(--text2)">${esc(d.notes)}</div></div>` : ''}
@@ -1139,6 +1154,7 @@ async function pollNow(id, btn) {
   if (btn) { btn.textContent = '↻'; btn.disabled = true; btn.style.opacity = '.5'; }
   try {
     const data = await apiFetch(`/poll/device/${id}`, { method: 'POST' });
+    markSeen(Number(id), data.reachable);
     state.polls[id] = { ...data, device_id: id, polled_at: Math.floor(Date.now() / 1000) };
     renderAll();
     toast('Poll complete', 'success');
@@ -1430,6 +1446,7 @@ function connectWs() {
           const prevPoll = state.polls[item.device_id];
           const prevStatus = prevPoll ? battStatus(prevPoll, state.devices.find(d => d.id === item.device_id)) : null;
           if (item.nmc) { const dv = state.devices.find(d => d.id === item.device_id); if (dv) Object.assign(dv, item.nmc); }
+          markSeen(item.device_id, item.reachable);
           state.polls[item.device_id] = { ...item, polled_at: Math.floor(Date.now() / 1000) };
           const newStatus = battStatus(state.polls[item.device_id], state.devices.find(d => d.id === item.device_id));
           // Fire notification if status changed to something worse
