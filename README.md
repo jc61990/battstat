@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.24.0**
+**Current version: 1.24.1**
 
 ---
 
@@ -321,6 +321,9 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.24.1
+- A mail relay with no login and no encryption (typically port 25 on an internal network) is now shown as **Internal relay, no encryption** in Alert Settings and the audit log, instead of a warning and a failure. Servers that use a login, or whose certificate has a problem, still show a warning.
 
 ### 1.24.0
 - **System tasks in the audit log.** Things BattStat does by itself now appear as **System**: service start, stop and version changes, hourly LDAP sync, access changes that come from AD, daily backups, alert and reminder emails, database restores, SSL certificate installs, mail certificate checks, and device details filled in from the UPS (battery date, replacement part, card firmware changes).

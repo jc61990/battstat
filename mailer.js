@@ -38,13 +38,17 @@ async function testSmtp(cfg) {
   `);
 }
 
+const NO_TLS = 'The mail server does not offer an encrypted connection on this port.';
+// An internal relay with no login and no encryption is a normal setup, not a problem: there is no password to protect
+const isPlainRelay = (cfg, why) => !cfg.smtp_user && why === NO_TLS;
+
 // Plain-language reason when the secure connection itself is the problem, otherwise null
 function certProblem(e) {
   const code = String((e && e.code) || ''), msg = String((e && e.message) || '');
   if (code === 'ERR_TLS_CERT_ALTNAME_INVALID' || /altnames/i.test(msg)) return 'The mail server\'s certificate is for a different name. Use the name on the certificate as the SMTP host.';
   if (/CERT_HAS_EXPIRED/.test(code) || /certificate has expired/i.test(msg)) return 'The mail server\'s certificate has expired.';
   if (/SELF_SIGNED|UNABLE_TO|CERT_|DEPTH_ZERO/.test(code) || /self.signed|unable to (verify|get)/i.test(msg)) return 'The mail server\'s certificate is not from an authority this server trusts. Add your company\'s CA certificate to the server.';
-  if (/STARTTLS|ETLS|upgrade/i.test(code + ' ' + msg) || code === 'ETLS') return 'The mail server does not offer an encrypted connection on this port.';
+  if (/STARTTLS|ETLS|upgrade/i.test(code + ' ' + msg) || code === 'ETLS') return NO_TLS;
   return null;
 }
 
@@ -64,9 +68,10 @@ async function autoEnableVerify() {
     if (!why) return console.log('[mailer] could not test the mail server certificate, will retry at next start:', e.message);
     db.setSetting('smtp_verify_checked', '1');
     db.setSetting('smtp_verify_problem', why);
-    db.auditSystem('SMTP_VERIFY_SKIPPED', `${cfg.smtp_host}: ${why}`, false);
+    const relay = isPlainRelay(cfg, why);
+    db.auditSystem('SMTP_VERIFY_SKIPPED', `${cfg.smtp_host}: ${relay ? 'internal relay, no encryption' : why}`, relay);
     console.log('[mailer] certificate checking left off:', why);
   }
 }
 
-module.exports = { sendAlert, testSmtp, certProblem, autoEnableVerify };
+module.exports = { sendAlert, testSmtp, certProblem, autoEnableVerify, isPlainRelay };

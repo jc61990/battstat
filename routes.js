@@ -279,12 +279,16 @@ router.get('/settings/battery', requireAuth, (req, res) => {
 });
 
 // ── Alert config ──────────────────────────────────────────────────────────────
-const alertCfgView = (cfg) => ({
+const alertCfgView = (cfg) => {
+  const why = cfg.smtp_tls_verify ? '' : db.getSetting('smtp_verify_problem', '');
+  const relay = require('./mailer').isPlainRelay(cfg, why);
+  return {
   ...cfg, smtp_pass: cfg.smtp_pass ? '********' : '',
   next_reminder: require('./schedule').nextSlot(cfg, Math.floor(Date.now() / 1000)),
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  smtp_verify_problem: cfg.smtp_tls_verify ? '' : db.getSetting('smtp_verify_problem', ''),
-});
+  smtp_verify_problem: relay ? '' : why, smtp_plain_relay: relay,
+  };
+};
 router.get('/alert/config', requirePerm('can_manage_snmp'), (req, res) => {
   const cfg = db.getAlertConfig();
   ok(res, alertCfgView(cfg));

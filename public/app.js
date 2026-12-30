@@ -1226,7 +1226,10 @@ async function loadAlertConfig() {
     document.getElementById('alert-smtp-port').value          = cfg.smtp_port || 587;
     document.getElementById('alert-smtp-secure').checked      = !!cfg.smtp_secure;
     document.getElementById('alert-smtp-verify').checked      = !!cfg.smtp_tls_verify;
-    document.getElementById('smtp-verify-note').textContent   = cfg.smtp_verify_problem ? 'Certificate checking is off: ' + cfg.smtp_verify_problem : '';
+    const note = document.getElementById('smtp-verify-note');
+    note.textContent = cfg.smtp_plain_relay ? 'Internal relay, no encryption. Leave this unticked, or alert emails will stop.'
+      : cfg.smtp_verify_problem ? 'Certificate checking is off: ' + cfg.smtp_verify_problem : '';
+    note.style.color = cfg.smtp_plain_relay ? 'var(--text2)' : 'var(--yellow-text)';
     document.getElementById('alert-smtp-user').value          = cfg.smtp_user || '';
     document.getElementById('alert-smtp-pass').value          = '';
     document.getElementById('alert-smtp-from').value          = cfg.smtp_from || '';
