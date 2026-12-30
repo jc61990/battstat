@@ -1,18 +1,8 @@
 'use strict';
 
-const ldap = require('ldapjs');
+const { Client, SizeLimitExceededError } = require('ldapts');
 const db   = require('../db');
-
-// ldapjs 3 builds its errors from `errorMessage`, but the parsed response only has
-// `diagnosticMessage`, so the server's text (including AD's reason codes) is lost. Bridge the two.
-const resultProto = ldap.LDAPResult && ldap.LDAPResult.prototype;
-if (resultProto && !('errorMessage' in resultProto)) {
-  Object.defineProperty(resultProto, 'errorMessage', {
-    configurable: true,
-    get() { return this.diagnosticMessage; },
-    set(v) { this.diagnosticMessage = v; },
-  });
-}
+const { trustedCAs } = require('../trust');
 
 function escLdap(str) {
   return String(str)
@@ -44,6 +34,7 @@ function explainLdapError(e) {
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Server name could not be found in DNS';
   if (code === 'ETIMEDOUT' || code === 'EHOSTUNREACH' || /timeout/i.test(msg)) return 'No answer from the server. Check the address, port and firewall';
   if (code === 'ECONNRESET') return 'The server closed the connection. Check that ldap:// or ldaps:// matches the port';
+  if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') return 'TLS certificate problem: the certificate is for a different server name. Use the name on the certificate';
   if (/certificate|self.signed|altname/i.test(msg) || /CERT|TLS|SSL/.test(String(code))) return 'TLS certificate problem: ' + msg;
   if ((e && e.name) === 'InvalidCredentialsError' || code === 49 || /invalid ?credentials/i.test(msg)) return 'Wrong username or password';
   if (code === 8 || /strong(er)? ?auth/i.test(msg)) return 'The server requires a secure connection. Use ldaps:// on port 636';
@@ -52,63 +43,31 @@ function explainLdapError(e) {
 }
 
 function createClient(cfg) {
-  const client = ldap.createClient({
+  const ms = cfg.connect_timeout_ms || 5000;
+  return new Client({
     url:            cfg.url,
-    timeout:        cfg.connect_timeout_ms || 5000,
-    connectTimeout: cfg.connect_timeout_ms || 5000,
-    tlsOptions:     cfg.tls_verify ? {} : { rejectUnauthorized: false },
-    reconnect:      false,
-  });
-  // Attach a no-op error handler immediately to prevent unhandled 'error'
-  // events from crashing Node when TLS/connection fails before bind() fires.
-  // bindClient() and searchUser() have their own error handling via callbacks.
-  client.on('error', (e) => { client._bsErr = e; if (client._bsFail) client._bsFail(e); });
-  for (const ev of ['connectError', 'connectTimeout'])
-    client.on(ev, (e) => { const x = e || new Error('connection timeout'); client._bsErr = x; if (client._bsFail) client._bsFail(x); });
-  return client;
-}
-
-function bindClient(client, dn, password) {
-  return new Promise((resolve, reject) => {
-    // ldapjs may never call back if the connection itself fails, so listen for that too and cap the wait
-    const t = setTimeout(() => reject(new Error('connection timeout')), 15000);
-    const done = (e) => { clearTimeout(t); client._bsFail = null; if (e) reject(e); else resolve(); };
-    if (client._bsErr) return done(client._bsErr);
-    client._bsFail = done;
-    // report the underlying network error rather than ldapjs' generic one
-    client.bind(dn, password, (err) => done(err && client._bsErr ? client._bsErr : err));
+    timeout:        Math.max(ms, 10000),
+    connectTimeout: ms,
+    strictDN:       false,      // AD also accepts DOMAIN\\user and user@domain as the bind name
+    ...(/^ldaps:/i.test(cfg.url) ? { tlsOptions: cfg.tls_verify ? { minVersion: 'TLSv1.2', ca: trustedCAs() } : { rejectUnauthorized: false } } : {}),
   });
 }
 
-function searchUser(client, base, filter, extra = []) {
-  return new Promise((resolve, reject) => {
-    const results = [];
-    client.search(base, {
-      scope:      'sub',
-      filter,
-      attributes: ['dn', 'sAMAccountName', 'userPrincipalName', 'displayName',
-                   'mail', 'memberOf', 'cn', ...extra],
-      sizeLimit:  5,
-      timeLimit:  10,
-    }, (err, res) => {
-      if (err) { reject(err); return; }
-      res.on('searchEntry', (entry) => results.push(entry));
-      res.on('error',  reject);
-      res.on('end',    () => resolve(results));
-    });
+const bindClient = (client, dn, password) => client.bind(dn, password);
+
+// Entries as { dn, get(name) -> string[] }; attribute names are matched whatever their case
+async function searchUser(client, base, filter, extra = []) {
+  const { searchEntries } = await client.search(base, {
+    scope: 'sub', filter, sizeLimit: 5, timeLimit: 10,
+    attributes: ['sAMAccountName', 'userPrincipalName', 'displayName', 'mail', 'memberOf', 'cn', ...extra],
+  });
+  return searchEntries.map((e) => {
+    const attrs = new Map(Object.entries(e).filter(([k]) => k !== 'dn').map(([k, v]) => [k.toLowerCase(), v]));
+    return { dn: String(e.dn), get: (n) => [attrs.get(n.toLowerCase()) ?? []].flat().map(x => Buffer.isBuffer(x) ? x.toString('utf8') : String(x)) };
   });
 }
 
-function unbindClient(client) {
-  return new Promise((resolve) => {
-    if (!client) return resolve();
-    const end = () => { clearTimeout(t); try { client.destroy(); } catch (_) {} resolve(); };
-    const t = setTimeout(end, 2000);
-    if (client._bsErr) return end();
-    try { client.unbind(end); }
-    catch (_) { end(); }
-  });
-}
+async function unbindClient(client) { try { if (client) await client.unbind(); } catch (_) {} }
 
 function resolveRoleFromGroups(memberOf, groupMaps, defaultRoleId) {
   if (!memberOf || !memberOf.length) return defaultRoleId || null;
@@ -146,7 +105,7 @@ async function authenticateLdap(username, password, cfgOverride) {
   const normalizedUsername = normalizeUsername(username);
 
   const safeUsername = escLdap(normalizedUsername);
-  const filter = (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', safeUsername);
+  const filter = (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', () => safeUsername);
 
   let serviceClient;
   try {
@@ -173,23 +132,9 @@ async function authenticateLdap(username, password, cfgOverride) {
     return { success: false, error: 'Ambiguous user -- multiple directory entries matched' };
   }
 
-  const entry = entries[0];
-  // ldapjs returns the DN differently depending on version -- handle all cases
-  let userDn = null;
-  if (typeof entry.objectName === 'string' && entry.objectName) {
-    userDn = entry.objectName;
-  } else if (entry.objectName && typeof entry.objectName.toString === 'function') {
-    userDn = entry.objectName.toString();
-  } else if (entry.dn && typeof entry.dn === 'string') {
-    userDn = entry.dn;
-  } else if (entry.dn && typeof entry.dn.toString === 'function') {
-    userDn = entry.dn.toString();
-  }
-
-  if (!userDn || typeof userDn !== 'string') {
-    console.error('[ldap] Could not resolve DN. entry keys:', Object.keys(entry), 'objectName:', entry.objectName, 'dn:', entry.dn);
-    return { success: false, error: 'Could not resolve user DN from directory entry' };
-  }
+  const entry  = entries[0];
+  const userDn = entry.dn;
+  if (!userDn) return { success: false, error: 'Could not resolve user DN from directory entry' };
 
   let userClient;
   try {
@@ -201,17 +146,9 @@ async function authenticateLdap(username, password, cfgOverride) {
     return { success: false, error: explainLdapError(err) };
   }
 
-  const attrs    = entry.attributes || [];
-  const getAttr  = (name) => {
-    const a = attrs.find(x => x.type?.toLowerCase() === name.toLowerCase());
-    if (!a) return null;
-    const v = a.values || a._vals;
-    if (!v) return null;
-    return Array.isArray(v) ? v.map(x => Buffer.isBuffer(x) ? x.toString('utf8') : x) : [v];
-  };
-  const getFirst = (name) => { const v = getAttr(name); return v && v.length ? v[0] : null; };
+  const getFirst = (name) => entry.get(name)[0] || null;
 
-  const memberOf   = getAttr('memberOf') || [];
+  const memberOf   = entry.get('memberOf');
   const groupMaps  = db.getLdapGroupMaps();
   const roleId     = resolveRoleFromGroups(memberOf, groupMaps, cfg.default_role_id);
 
@@ -255,18 +192,12 @@ async function syncLdapUsers(usernames) {
     await bindClient(client, cfg.bind_dn, cfg.bind_password || '');
     const groupMaps = db.getLdapGroupMaps();
     for (const name of names) {
-      const filter = (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', escLdap(name));
+      const filter = (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', () => escLdap(name));
       let entries;
       try { entries = await searchUser(client, cfg.search_base, filter, ['userAccountControl']); }
       catch (_) { missing++; continue; }
       if (entries.length !== 1) { missing++; continue; }
-      const attrs = entries[0].attributes || [];
-      const get = (n) => {
-        const a = attrs.find(x => x.type?.toLowerCase() === n.toLowerCase());
-        const v = a && (a.values || a._vals);
-        if (!v) return [];
-        return (Array.isArray(v) ? v : [v]).map(x => Buffer.isBuffer(x) ? x.toString('utf8') : String(x));
-      };
+      const get = entries[0].get;
       const roleId = resolveRoleFromGroups(get('memberOf'), groupMaps, cfg.default_role_id);
       db.updateLdapUserDirectory(name, {
         display_name: get('displayName')[0] || get('cn')[0] || '',
@@ -309,11 +240,11 @@ async function diagnoseLdap(cfg, username, password) {
     add('Service account', true, `Connected to ${cfg.url} and signed in as ${cfg.bind_dn}`);
 
     const name = username ? normalizeUsername(username) : '';
-    const filter = name ? (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', escLdap(name)) : '(objectClass=user)';
+    const filter = name ? (cfg.search_filter || '(sAMAccountName={{username}})').replace('{{username}}', () => escLdap(name)) : '(objectClass=user)';
     let found;
     try { found = await searchUser(client, cfg.search_base, filter, ['pwdLastSet', 'msDS-User-Account-Control-Computed', 'userAccountControl']); }
     catch (e) {
-      if (!name && (e.code === 4 || e.name === 'SizeLimitExceededError')) found = [1];   // more users than we asked for: search works
+      if (!name && (e instanceof SizeLimitExceededError || e.code === 4)) found = [1];   // more users than we asked for: search works
       else { add('Directory search', false, `${cfg.search_base}: ${explainLdapError(e)}`); return out(); }
     }
     if (!name) {
@@ -322,10 +253,7 @@ async function diagnoseLdap(cfg, username, password) {
     }
     if (found.length !== 1) { add('Find user', false, found.length ? `"${name}" matches more than one account` : `"${name}" was not found under ${cfg.search_base}`); return out(); }
 
-    const get = (n) => {
-      const a = (found[0].attributes || []).find(x => String(x.type).toLowerCase() === n.toLowerCase());
-      const v = a && a.values; return v && v.length ? String(v[0]) : '';
-    };
+    const get = (n) => found[0].get(n)[0] || '';
     const computed = parseInt(get('msDS-User-Account-Control-Computed')) || 0, uac = parseInt(get('userAccountControl')) || 0;
     const pls = get('pwdLastSet');
     const bad = [];

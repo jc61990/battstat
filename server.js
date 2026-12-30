@@ -145,6 +145,7 @@ server.listen(PORT, HOST, () => {
   const syncLdap = () => require('./auth/ldap').syncLdapUsers()
     .then(r => { if (r.ok && r.updated) console.log(`[ldap] synced ${r.updated} user(s) from directory`); else if (!r.ok && r.error !== 'LDAP not configured') console.error('[ldap]', r.error); })
     .catch(e => console.error('[ldap] sync error:', e.message));
+  setTimeout(() => require('./mailer').autoEnableVerify().catch(e => console.error('[mailer]', e.message)), 30000);
   setTimeout(syncLdap, 15000);
   setInterval(syncLdap, 3600 * 1000);   // hourly, so accounts disabled in AD lose access promptly
 });

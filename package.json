@@ -1,6 +1,6 @@
 {
   "name": "battstat",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "description": "UPS Battery Health Monitor with SNMPv3",
   "main": "server.js",
   "scripts": {
@@ -12,12 +12,12 @@
     "express": "^5.2.1",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
-    "ldapjs": "^3.0.7",
+    "ldapts": "^9.3.11",
     "net-snmp": "^3.26.1",
     "nodemailer": "^10.6.7",
     "ws": "^8.18.1"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   }
 }

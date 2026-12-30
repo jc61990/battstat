@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.22.0**
+**Current version: 1.23.0**
 
 ---
 
@@ -30,8 +30,8 @@ Everything below is made-up demo data.
 | ![System overview](docs/screenshots/system.png) | ![Database tools](docs/screenshots/system-database.png) |
 | **SSL certificate** | **Sign in** |
 | ![SSL certificate](docs/screenshots/system-ssl.png) | ![Sign in](docs/screenshots/login.png) |
-| **Overview, light theme** |   |
-| ![Overview, light theme](docs/screenshots/overview-light.png) |   |
+| **Overview, light theme** | **Active sessions** |
+| ![Overview, light theme](docs/screenshots/overview-light.png) | ![Active sessions](docs/screenshots/sessions.png) |
 
 </details>
 
@@ -61,7 +61,7 @@ Everything below is made-up demo data.
 ## Requirements
 
 - Linux (Ubuntu 20.04+ / Debian 11+ / Fedora 37+ / RHEL 8+)
-- Node.js 20+
+- Node.js 22+ (24 LTS recommended)
 - Network access to UPS devices on UDP 161
 - UPS NMC with SNMP enabled (SNMPv3 recommended, v2c/v1 supported)
 - For LDAP/AD: service account with read access to your directory
@@ -321,6 +321,17 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.23.0
+- **Every power outage now alerts.** BattStat reads whether each UPS is actually on battery (APC, Eaton, CyberPower, and Tripp Lite cards that support the standard UPS MIB) instead of watching for its last transfer reason to change, which missed a second outage with the same cause. The "Back on Line Power" email arrives as soon as power returns and says how long it lasted. Self-tests don't alert. A UPS on battery shows as Critical on the dashboard, and the device panel and export show its power source.
+- Outages that begin and end between two polls are reported as a brief **Power Event** when the UPS records a new reason. Cards that don't report their output state use this method too.
+- **LDAP library replaced**: the abandoned `ldapjs` is gone, replaced by the maintained `ldapts`. **Node.js 22 or newer is now required.**
+- **"Keep me signed in" length** can be set in Users & Roles -> Active Sessions (1 to 720 hours, default 8) for Active Directory users. Lowering it also shortens current sign-ins.
+- **Mail server certificates are checked by default.** On existing installs BattStat tests the connection shortly after the upgrade and switches checking on only if it works; otherwise email keeps working as before and Alert Settings explains why.
+- Mail and LDAP connections also trust certificate authorities installed on the server, so a company CA works after `sudo update-ca-certificates`.
+- Fix: the device panel's "Transfer count" was really APC's number of bad battery packs. It is now labelled **Bad battery packs**.
+- Fix: a `$` in a username could corrupt the LDAP search.
+- Migration 29.
 
 ### 1.22.0
 Full bug and security review.

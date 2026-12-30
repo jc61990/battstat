@@ -72,10 +72,11 @@ router.post('/login', loginLimiter, async (req, res) => {
   }
 
   const roleId     = userType === 'local' ? user.role_id : user.role_id;
-  const ttlH       = userType === 'local' ? (user.session_ttl_h || 8) : 8;
   const isPersist  = userType === 'local'
     ? (user.session_type === 'persistent' || persistent)
     : !!persistent;
+  const keepH      = db.getKeepSignedInHours();
+  const ttlH       = userType === 'local' ? (user.session_ttl_h || 8) : isPersist ? keepH : Math.min(8, keepH);
 
   const { token, expiresAt } = db.createSession({
     user_id:      userType === 'local' ? user.id : user.user_id,
@@ -304,6 +305,16 @@ router.put('/ldap/groups/:id', requirePerm('can_manage_users'), (req, res) => {
 router.delete('/ldap/groups/:id', requirePerm('can_manage_users'), (req, res) => {
   db.deleteLdapGroupMap(req.params.id);
   ok(res, null);
+});
+
+router.get('/session-policy', requirePerm('can_manage_users'), (req, res) => ok(res, { keep_signed_in_h: db.getKeepSignedInHours() }));
+router.post('/session-policy', requirePerm('can_manage_users'), (req, res) => {
+  const h = Number(req.body?.keep_signed_in_h);
+  if (!Number.isInteger(h) || h < 1 || h > 720) return err(res, 'Enter a whole number of hours from 1 to 720 (30 days)');
+  const before = db.getKeepSignedInHours();
+  db.setKeepSignedInHours(h);
+  db.auditLog(req.session.username, req.ip, 'UPDATE_SESSION_POLICY', 'keep signed in', `${before} h -> ${h} h`, true);
+  ok(res, { keep_signed_in_h: h });
 });
 
 router.get('/sessions', requirePerm('can_manage_users'), (req, res) => ok(res, db.getActiveSessions()));

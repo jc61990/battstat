@@ -283,6 +283,7 @@ const alertCfgView = (cfg) => ({
   ...cfg, smtp_pass: cfg.smtp_pass ? '********' : '',
   next_reminder: require('./schedule').nextSlot(cfg, Math.floor(Date.now() / 1000)),
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  smtp_verify_problem: cfg.smtp_tls_verify ? '' : db.getSetting('smtp_verify_problem', ''),
 });
 router.get('/alert/config', requirePerm('can_manage_snmp'), (req, res) => {
   const cfg = db.getAlertConfig();
@@ -296,6 +297,9 @@ router.post('/alert/config', requirePerm('can_manage_snmp'), async (req, res) =>
     if (cur.smtp_pass && b.smtp_user && (!b.smtp_pass || b.smtp_pass === '********') && ((b.smtp_host || '') !== cur.smtp_host || b.smtp_user !== cur.smtp_user))
       return err(res, 'Enter the SMTP password again when changing the mail server or username');
     const saved = db.saveAlertConfig(b);
+    if (saved.smtp_tls_verify !== cur.smtp_tls_verify || saved.smtp_host !== cur.smtp_host) {   // the admin has decided: don't change it for them
+      db.setSetting('smtp_verify_checked', '1'); db.setSetting('smtp_verify_problem', '');
+    }
     db.auditLog(req.session.username, req.ip, 'UPDATE_ALERT_CONFIG', 'alert', '', true);
     ok(res, alertCfgView(saved));
   } catch (e) { err(res, e.message); }
@@ -335,7 +339,7 @@ router.post('/alert/test', requirePerm('can_manage_snmp'), async (req, res) => {
     cfg.recipients = db.getAlertRecipientsForSite(null, cfg.recipients).join(',');
     await testSmtp(cfg);
     ok(res, { message: 'Test email sent' });
-  } catch (e) { err(res, e.message); }
+  } catch (e) { err(res, require('./mailer').certProblem(e) || e.message); }
 });
 
 module.exports = router;

@@ -316,14 +316,14 @@ module.exports = {
       (device_id,reachable,batt_capacity,batt_status,batt_replace_date,batt_run_time,
        batt_temperature,input_voltage,output_voltage,output_load,model_snmp,serial_snmp,
        firmware,raw_error,input_frequency,output_current,self_test_result,self_test_date,
-       last_xfer_reason,transfer_count)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+       last_xfer_reason,transfer_count,output_status)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(deviceId, data.reachable?1:0, data.batt_capacity??null, data.batt_status??null,
         data.batt_replace_date??null, data.batt_run_time??null, data.batt_temperature??null,
         data.input_voltage??null, data.output_voltage??null, data.output_load??null,
         data.model_snmp??null, data.serial_snmp??null, data.firmware??null, data.raw_error??null,
         data.input_frequency??null, data.output_current??null, data.self_test_result??null,
-        data.self_test_date??null, data.last_xfer_reason??null, data.transfer_count??null);
+        data.self_test_date??null, data.last_xfer_reason??null, data.transfer_count??null, data.output_status??null);
   },
   getLatestPoll(deviceId) {
     return db.prepare('SELECT * FROM poll_results WHERE device_id=? ORDER BY polled_at DESC LIMIT 1').get(deviceId);
@@ -625,6 +625,17 @@ module.exports = {
     return [...out.values()];
   },
 
+  getSetting(key, def = null) { return (db.prepare('SELECT value FROM app_settings WHERE key=?').get(key) || { value: def }).value; },
+  setSetting(key, value) { db.prepare('INSERT INTO app_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, String(value)); },
+  // How long "Keep me signed in" lasts for directory users (local accounts have their own length)
+  getKeepSignedInHours() { return Math.min(720, Math.max(1, parseInt(this.getSetting('keep_signed_in_h', '8')) || 8)); },
+  setKeepSignedInHours(h) {
+    this.setSetting('keep_signed_in_h', h);
+    // A shorter limit applies to people already signed in, too
+    return db.prepare("UPDATE sessions SET expires_at=MIN(expires_at, created_at+?) WHERE user_type='ldap'").run(h * 3600).changes;
+  },
+  setSmtpVerify(on) { db.prepare('UPDATE alert_config SET smtp_tls_verify=? WHERE id=1').run(on ? 1 : 0); },
+
   getSystemStats() {
     const one = (sql) => { try { return db.prepare(sql).get(); } catch (_) { return null; } };
     const cnt = (t, where) => (one(`SELECT COUNT(*) c FROM ${t}${where ? ' WHERE ' + where : ''}`) || {}).c ?? null;
@@ -730,21 +741,9 @@ module.exports = {
         last_alerted_at=unixepoch()`)
       .run(deviceId, status, status);
   },
-  markXferAlerted(deviceId, xferReason) {
-    db.prepare(`INSERT INTO alert_state (device_id, last_status, last_xfer_reason, xfer_alerted_at)
-      VALUES (?,?,?,unixepoch())
-      ON CONFLICT(device_id) DO UPDATE SET
-        last_xfer_reason=excluded.last_xfer_reason,
-        xfer_alerted_at=unixepoch()`)
-      .run(deviceId, 'green', xferReason);
-  },
   clearAlertState(deviceId) {
     db.prepare('UPDATE alert_state SET alerted_status=NULL, last_alerted_at=NULL WHERE device_id=?').run(deviceId);
   },
-  clearXferAlert(deviceId) {
-    db.prepare('UPDATE alert_state SET last_xfer_reason=NULL, xfer_alerted_at=NULL WHERE device_id=?').run(deviceId);
-  },
-
   auditLog(username, ip, action, target, detail, success=true) {
     return db.prepare('INSERT INTO audit_log (username,ip,action,target,detail,success) VALUES (?,?,?,?,?,?)').run(String(username||'').slice(0,128),ip||'',action,String(target||'').slice(0,300),String(detail||'').slice(0,500),success?1:0);
   },

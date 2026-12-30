@@ -50,7 +50,7 @@ detect_distro() {
 
 # -- System dependency check --------------------------------------------------
 # Runs on every install/upgrade. Installs anything missing (git, curl, rsync,
-# openssl, sqlite3 CLI) and verifies Node 20+ and npm. Build tools are handled
+# openssl, sqlite3 CLI) and verifies Node 22+ and npm. Build tools are handled
 # by ensure_build_tools.
 ensure_dependencies() {
   detect_distro
@@ -84,14 +84,13 @@ ensure_dependencies() {
 
   command -v node &>/dev/null || { error "Node.js not found (run install.sh)"; exit 1; }
   local nv; nv=$(node -p "process.versions.node.split('.')[0]")
-  [ "$nv" -ge 20 ] || { error "Node.js 20+ required (found $(node -v)). Run install.sh to update it."; exit 1; }
-  [ "$nv" -ge 22 ] || warn "Node.js $(node -v) no longer gets security updates. Run install.sh to move to Node.js 24."
+  [ "$nv" -ge 22 ] || { error "Node.js 22+ is required (found $(node -v), which no longer gets security updates). Run: sudo bash install.sh"; exit 1; }
   command -v npm &>/dev/null || { error "npm not found"; exit 1; }
   success "Dependencies OK (node $(node -v), npm $(npm -v))"
 }
 
 # -- Build tools ---------------------------------------------------------------
-# better-sqlite3 and ldapjs compile native C++ addons during npm install.
+# better-sqlite3 may compile a native C++ addon during npm install.
 # On a minimal server image the compiler toolchain is often absent.
 ensure_build_tools() {
   detect_distro

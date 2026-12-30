@@ -158,6 +158,8 @@ function getAlerts(poll, device) {
     alerts.push({ level: 'red', msg: snmpOff(poll) ? 'SNMP not responding (device is up)' : 'Device unreachable' });
     return alerts;
   }
+  if (poll.output_status === 'On battery' && poll.last_xfer_reason !== 'Self test')
+    alerts.push({ level: 'red', msg: 'Running on battery power' });
   if (poll.batt_capacity !== null && poll.batt_capacity <= 20)
     alerts.push({ level: 'red', msg: `Battery critical — ${poll.batt_capacity}% charge` });
   else if (poll.batt_capacity !== null && poll.batt_capacity <= 40)
@@ -723,6 +725,7 @@ function exportDevicesXlsx() {
       'Replace By':       p?.batt_replace_date || '',
       'Last Self Test':   p?.self_test_result || '',
       'Last Self Test Date': p?.self_test_date || '',
+      'Power Source':     p?.output_status || '',
       'Last Transfer':    p?.last_xfer_reason || '',
       'Last Seen':        d.last_seen ? new Date(d.last_seen * 1000).toLocaleString() : '',
       'Last Poll Attempt': p?.polled_at ? new Date(p.polled_at * 1000).toLocaleString() : '',
@@ -965,8 +968,9 @@ function openDrawer(deviceId) {
       <div class="dp-sec-title">Diagnostics</div>
       <div class="dp-row"><span class="dp-key">Last self test</span><span class="dp-val">${esc(p?.self_test_result || '—')}</span></div>
       <div class="dp-row"><span class="dp-key">Self test date</span><span class="dp-val">${fmtDate(p?.self_test_date) || '—'}</span></div>
+      <div class="dp-row"><span class="dp-key">Power source</span><span class="dp-val">${esc(p?.output_status || '—')}</span></div>
       <div class="dp-row"><span class="dp-key">Last transfer reason</span><span class="dp-val">${esc(p?.last_xfer_reason || '—')}</span></div>
-      <div class="dp-row"><span class="dp-key">Transfer count</span><span class="dp-val">${p?.transfer_count != null ? p.transfer_count : '—'}</span></div>
+      <div class="dp-row"><span class="dp-key">Bad battery packs</span><span class="dp-val">${p?.transfer_count != null ? p.transfer_count : '—'}</span></div>
     </div>
 
     <div class="dp-sec">
@@ -1222,6 +1226,7 @@ async function loadAlertConfig() {
     document.getElementById('alert-smtp-port').value          = cfg.smtp_port || 587;
     document.getElementById('alert-smtp-secure').checked      = !!cfg.smtp_secure;
     document.getElementById('alert-smtp-verify').checked      = !!cfg.smtp_tls_verify;
+    document.getElementById('smtp-verify-note').textContent   = cfg.smtp_verify_problem ? 'Certificate checking is off: ' + cfg.smtp_verify_problem : '';
     document.getElementById('alert-smtp-user').value          = cfg.smtp_user || '';
     document.getElementById('alert-smtp-pass').value          = '';
     document.getElementById('alert-smtp-from').value          = cfg.smtp_from || '';
@@ -1650,6 +1655,7 @@ async function loadAdminData() {
   adminState.users     = users;
   adminState.groupMaps = groupMaps;
   adminState.sessions  = sessions;
+  apiFetch('/auth/session-policy').then(r => { document.getElementById('keep-h').value = r.keep_signed_in_h; }).catch(() => {});
   // Load site assignments for all non-system roles
   adminState.roleSites = {};
   await Promise.all(roles.map(async r => {
@@ -1985,6 +1991,14 @@ async function deleteGroupMap(id) {
   if (!confirm('Remove this group mapping?')) return;
   try { await apiFetch(`/auth/ldap/groups/${id}`,{method:'DELETE'}); toast('Removed','success'); await loadAdminData(); }
   catch (e) { toast(e.message,'error'); }
+}
+
+async function saveKeepHours() {
+  try {
+    const r = await apiFetch('/auth/session-policy', { method: 'POST', body: { keep_signed_in_h: Number(document.getElementById('keep-h').value) } });
+    toast(`"Keep me signed in" now lasts ${r.keep_signed_in_h} hours`, 'success');
+    await loadAdminData();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function revokeSession(id) {

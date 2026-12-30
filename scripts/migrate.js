@@ -354,6 +354,15 @@ apply(28, 'smtp_tls_verify', (db) => {
   if (!cols.includes('smtp_tls_verify')) db.exec('ALTER TABLE alert_config ADD COLUMN smtp_tls_verify INTEGER NOT NULL DEFAULT 0');
 });
 
+apply(29, 'output_status_and_settings', (db) => {
+  const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
+  if (!has('poll_results', 'output_status'))   db.exec('ALTER TABLE poll_results ADD COLUMN output_status TEXT');
+  if (!has('alert_state', 'on_battery_since')) db.exec('ALTER TABLE alert_state ADD COLUMN on_battery_since INTEGER');
+  db.exec('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  // Mail certificate checking is the default for new setups; existing ones are tested at startup before it is switched on
+  db.exec("UPDATE alert_config SET smtp_tls_verify=1 WHERE smtp_host IS NULL OR smtp_host=''");
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

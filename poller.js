@@ -102,7 +102,13 @@ const OID = {
   apcOutputFrequency:   '1.3.6.1.4.1.318.1.1.1.4.2.2.0',  // Hz
   apcSelfTestResult:    '1.3.6.1.4.1.318.1.1.1.7.2.3.0',  // STRING "OK", "Failed", "Invalid"
   apcSelfTestDate:      '1.3.6.1.4.1.318.1.1.1.7.2.4.0',  // STRING date
-  apcTransferCount:     '1.3.6.1.4.1.318.1.1.1.2.2.6.0',  // INTEGER count of transfers to battery
+  apcBadBattPacks:      '1.3.6.1.4.1.318.1.1.1.2.2.6.0',  // upsAdvBatteryNumOfBadBattPacks (stored in transfer_count)
+
+  // What is feeding the load right now
+  apcOutputStatus:      '1.3.6.1.4.1.318.1.1.1.4.1.1.0',   // upsBasicOutputStatus
+  cyberOutputStatus:    '1.3.6.1.4.1.3808.1.1.1.4.1.1.0',  // upsBaseOutputStatus
+  eatonOutputSource:    '1.3.6.1.4.1.534.1.4.5.0',         // xupsOutputSource
+  rfc1628OutputSource:  '1.3.6.1.2.1.33.1.4.1.0',          // upsOutputSource
 
   // Tripp Lite NMC5 -- additional diagnostics
   tlInputFrequency:     '1.3.6.1.4.1.850.1.1.3.1.3.2.2.1.2.1.1', // Hz (tenths)
@@ -276,17 +282,25 @@ function detectVendor(device) {
 
 // ── OID list per vendor ───────────────────────────────────────────────────────
 
+// Output state, in words shown on the dashboard. alerter.js relies on ON_BATTERY and BATTERY_TEST.
+const ON_BATTERY = 'On battery', BATTERY_TEST = 'Battery test';
+const APC_OUTPUT   = { 2:'On line', 3:ON_BATTERY, 4:'On line (boost)', 5:'Sleeping', 6:'Bypass', 7:'Off', 8:'Rebooting', 9:'Bypass', 10:'Bypass (hardware failure)', 11:'Sleeping until power returns', 12:'On line (trim)', 13:'On line (eco)', 14:'Hot standby', 15:BATTERY_TEST };
+const CYBER_OUTPUT = { 2:'On line', 3:ON_BATTERY, 4:'On line (boost)', 5:'Sleeping', 7:'Off', 8:'Rebooting' };
+const RFC_OUTPUT   = { 2:'Off', 3:'On line', 4:'Bypass', 5:ON_BATTERY, 6:'On line (boost)', 7:'On line (trim)' };
+const EATON_OUTPUT = { ...RFC_OUTPUT, 8:'On line', 9:'On line', 10:'On line (eco)', 11:'Bypass', 12:'On line (eco)' };
+const STATUS_OIDS  = [OID.apcOutputStatus, OID.cyberOutputStatus, OID.eatonOutputSource, OID.rfc1628OutputSource];
+
 function oidListForVendor(vendor) {
   if (vendor === 'eaton') {
     return [OID.sysDescr, OID.sysName,
       OID.eatonBattCapacity, OID.eatonBattTemp, OID.eatonBattRunTime,
-      OID.eatonInputVoltage, OID.eatonOutputVoltage, OID.eatonOutputLoad];
+      OID.eatonInputVoltage, OID.eatonOutputVoltage, OID.eatonOutputLoad, OID.eatonOutputSource];
   }
   if (vendor === 'cyber') {
     return [OID.sysDescr, OID.sysName,
       OID.cyberBattCapacity, OID.cyberBattTemp, OID.cyberBattRunTime, OID.cyberBattStatus,
       OID.cyberInputVoltage, OID.cyberOutputVoltage, OID.cyberOutputLoad,
-      OID.cyberModel, OID.cyberSerial];
+      OID.cyberModel, OID.cyberSerial, OID.cyberOutputStatus];
   }
   if (vendor === 'tripplite') {
     return [OID.sysDescr, OID.sysName,
@@ -298,7 +312,7 @@ function oidListForVendor(vendor) {
       OID.tlSelfTestResult, OID.tlSelfTestDate, OID.tlLastXferReason,
       OID.rfc1628BattCapacity, OID.rfc1628BattStatus, OID.rfc1628BattRunTime,
       OID.rfc1628BattTemp, OID.rfc1628InputVoltage, OID.rfc1628OutputVoltage,
-      OID.rfc1628OutputLoad];
+      OID.rfc1628OutputLoad, OID.rfc1628OutputSource];
   }
   // APC (default)
   return [OID.sysDescr, OID.sysName,
@@ -308,7 +322,7 @@ function oidListForVendor(vendor) {
     OID.apcModel, OID.apcSerial, OID.apcFirmware,
     OID.apcInputFrequency, OID.apcOutputCurrent, OID.apcOutputFrequency,
     OID.apcSelfTestResult, OID.apcSelfTestDate,
-    OID.apcLastXferReason, OID.apcTransferCount];
+    OID.apcLastXferReason, OID.apcBadBattPacks, OID.apcOutputStatus];
 }
 
 // ── Parse varbinds into normalised result object ──────────────────────────────
@@ -384,6 +398,7 @@ function parseVarbinds(varbinds, vendor) {
         return TL_XFER_REASON[v] || null;
       })(),
       transfer_count:   null, // not available on Tripp Lite NMC5
+      output_status:    RFC_OUTPUT[getInt(OID.rfc1628OutputSource)] || null,
       // Not saved to poll_results -- used by poller to auto-fill device.battery_installed
       battery_installed_snmp: parseDeviceDate(get(OID.tlLastReplaceDate)),
     };
@@ -400,6 +415,7 @@ function parseVarbinds(varbinds, vendor) {
       input_voltage:    getInt(OID.eatonInputVoltage),
       output_voltage:   getInt(OID.eatonOutputVoltage),
       output_load:      getInt(OID.eatonOutputLoad),
+      output_status:    EATON_OUTPUT[getInt(OID.eatonOutputSource)] || null,
       model_snmp:       get(OID.sysDescr),
       serial_snmp:      null,
       firmware:         null,
@@ -418,6 +434,7 @@ function parseVarbinds(varbinds, vendor) {
       input_voltage:    getInt(OID.cyberInputVoltage),
       output_voltage:   getInt(OID.cyberOutputVoltage),
       output_load:      getInt(OID.cyberOutputLoad),
+      output_status:    CYBER_OUTPUT[getInt(OID.cyberOutputStatus)] || null,
       model_snmp:       get(OID.cyberModel) || get(OID.sysDescr),
       serial_snmp:      get(OID.cyberSerial),
       firmware:         null,
@@ -456,7 +473,8 @@ function parseVarbinds(varbinds, vendor) {
     })(),
     self_test_date:   (() => { const v = get(OID.apcSelfTestDate); return (v && v !== 'Unknown' && v !== 'unknown') ? v : null; })(),
     last_xfer_reason: (() => { const v = getInt(OID.apcLastXferReason); return (v !== null && v >= 1 && v <= 10) ? (APC_XFER_REASON[v] || null) : null; })(),
-    transfer_count:   getInt(OID.apcTransferCount),
+    transfer_count:   getInt(OID.apcBadBattPacks),
+    output_status:    APC_OUTPUT[getInt(OID.apcOutputStatus)] || null,
   };
 }
 
@@ -521,7 +539,10 @@ async function pollDevice(device, cfg) {
         : [{ auth: null, priv: null }];
 
     for (const combo of authCombos) {
-      const result = await trySnmpGet(device, cfg, oids, version, combo.auth, combo.priv);
+      let result = await trySnmpGet(device, cfg, oids, version, combo.auth, combo.priv);
+      // SNMP v1 rejects the whole request if the card lacks one value: ask again without the output state
+      if (!result.ok && version === 'v1' && /NoSuchName/i.test(result.error))
+        result = await trySnmpGet(device, cfg, oids.filter(o => !STATUS_OIDS.includes(o)), version, combo.auth, combo.priv);
 
       if (result.ok) {
         NO_REPLY_CACHE.delete(device.ip);

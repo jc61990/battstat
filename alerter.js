@@ -327,34 +327,41 @@ async function checkAll(pollResults) {
     db.upsertAlertState(device.id, status, reachable);
     let state = db.getAlertState(device.id);
 
-    // ── Transfer / on-battery alert ────────────────────────────────────────
-    const xferReason = poll.last_xfer_reason;
-    if (reachable && xferReason && POWER_EVENT_REASONS.has(xferReason)) {
-      if (xferReason !== state?.last_xfer_reason) {
-        const email = buildSimpleEmail(device, site, poll, '⚡', '#dc2626', 'UPS On Battery Power',
-          [['⚡', `Transfer reason: <strong>${xferReason}</strong>`],
-           ...(poll.batt_capacity !== null ? [['🔋', `Battery charge: ${poll.batt_capacity}%`]] : []),
-           ...(poll.batt_run_time  !== null ? [['⏱️', `Estimated runtime: ${poll.batt_run_time} minutes`]] : []),
-           ...(poll.output_load    !== null ? [['📊', `Output load: ${poll.output_load}%`]] : [])],
-          '⚠️ The UPS is running on battery. Check the power source immediately.');
-        await fire(cfg, email, 'power event', device.name, device.id);
-        db.markXferAlerted(device.id, xferReason);
-        state = db.getAlertState(device.id);
-      }
-    } else if (reachable && state?.last_xfer_reason) {
-      // ── Recovery alert ─────────────────────────────────────────────────
-      if (cfg.alert_recovery) {
-        const lastRecovery = state.recovery_alerted_at || 0;
-        if (!lastRecovery || (now - lastRecovery) > 3600) {
-          const email = buildResolvedEmail(device, site, poll, 'Back on Line Power', 'UPS has transferred back to utility power');
-          await fire(cfg, email, 'recovery', device.name, device.id);
-          db.updateAlertStateField(device.id, 'recovery_alerted_at', now);
-          db.clearAlertStateField(device.id, 'last_xfer_reason');
-          state = db.getAlertState(device.id);
+    // ── Power: on battery / back on line / brief event ─────────────────────
+    if (reachable) {
+      const reason  = poll.last_xfer_reason || null;
+      const testing = poll.output_status === 'Battery test' || (poll.output_status === 'On battery' && reason === 'Self test');
+      const onBatt  = poll.output_status === 'On battery' && !testing;
+      const facts = [
+        reason ? ['⚡', `Reason: <strong>${esc(reason)}</strong>`] : null,
+        poll.batt_capacity != null ? ['🔋', `Battery charge: ${poll.batt_capacity}%`] : null,
+        poll.batt_run_time != null ? ['⏱️', `Estimated runtime: ${poll.batt_run_time} minutes`] : null,
+        poll.output_load   != null ? ['📊', `Output load: ${poll.output_load}%`] : null,
+      ].filter(Boolean);
+
+      if (onBatt) {
+        // Every outage alerts, whatever the reason was last time
+        if (!state?.on_battery_since) {
+          const email = buildSimpleEmail(device, site, poll, '⚡', '#dc2626', 'UPS On Battery Power', facts,
+            '⚠️ The UPS is running on battery. Check the power source immediately.');
+          await fire(cfg, email, 'power event', device.name, device.id);
+          db.updateAlertStateField(device.id, 'on_battery_since', now);
         }
-      } else {
-        db.clearXferAlert(device.id);
+      } else if (state?.on_battery_since && !testing && poll.output_status) {
+        if (cfg.alert_recovery) {
+          const min = Math.max(1, Math.round((now - state.on_battery_since) / 60));
+          const email = buildResolvedEmail(device, site, poll, 'Back on Line Power', `UPS has transferred back to utility power after about ${min} minute${min === 1 ? '' : 's'} on battery`);
+          await fire(cfg, email, 'recovery', device.name, device.id);
+        }
+        db.clearAlertStateField(device.id, 'on_battery_since');
+      } else if (reason && state?.last_xfer_reason && reason !== state.last_xfer_reason && POWER_EVENT_REASONS.has(reason)) {
+        // It switched to battery and back between two polls (or this card doesn't report its output state)
+        const email = buildSimpleEmail(device, site, poll, '⚡', '#d97706', 'Power Event', facts,
+          poll.output_status ? 'The UPS switched to battery briefly and is back on line power.' : 'The UPS reported a power event. This card does not report whether it is still on battery.');
+        await fire(cfg, email, 'power event', device.name, device.id);
       }
+      if (reason && reason !== state?.last_xfer_reason) db.updateAlertStateField(device.id, 'last_xfer_reason', reason);
+      state = db.getAlertState(device.id);
     }
 
     if (!reachable) {
