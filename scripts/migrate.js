@@ -329,6 +329,12 @@ apply(24, 'alert_reminder_schedule', (db) => {
   add('reminder_sched_at', 'INTEGER NOT NULL DEFAULT 0');
 });
 
+apply(25, 'devices_nmc_info', (db) => {
+  const cols = db.prepare('PRAGMA table_info(devices)').all().map(c => c.name);
+  for (const c of ['sys_descr', 'nmc_model', 'nmc_serial', 'nmc_firmware', 'nmc_aos', 'nmc_boot'])
+    if (!cols.includes(c)) db.exec(`ALTER TABLE devices ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+});
+
 // -- Summary -------------------------------------------------------------------
 const allMigrations = db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();
 console.log(`\n[migrate] ${allMigrations.length} migration(s) recorded in schema_migrations.`);

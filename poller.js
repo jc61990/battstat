@@ -1,8 +1,9 @@
 'use strict';
 
 const snmp = require('net-snmp');
-const { getDevices, getDevice, getSnmpConfig, savePollResult, pruneOldPolls, autoFillPartNumber, autoFillBatteryInstalled, setDiscoveredSnmpVersion, setDiscoveredSnmpAuth } = require('./db');
+const { getDevices, getDevice, getSnmpConfig, savePollResult, pruneOldPolls, autoFillPartNumber, autoFillBatteryInstalled, saveNmcInfo, setDiscoveredSnmpVersion, setDiscoveredSnmpAuth } = require('./db');
 const { runAlertCheck } = require('./alerter');
+const { parseNmc } = require('./nmc');
 
 let pollTimer  = null;
 let wsClients  = new Set();
@@ -525,7 +526,8 @@ async function pollDevice(device, cfg) {
           }
         }
         try {
-          return { reachable: true, ...parseVarbinds(result.varbinds, vendor) };
+          const descr = result.varbinds.find(v => v.oid === OID.sysDescr && !snmp.isVarbindError(v));
+          return { reachable: true, ...parseVarbinds(result.varbinds, vendor), nmc: descr ? parseNmc(descr.value) : null };
         } catch (parseErr) {
           return { reachable: false, raw_error: 'Parse error: ' + parseErr.message };
         }
@@ -627,6 +629,7 @@ async function runPollCycle() {
     for (const device of devices) {
       const data = await pollDevice(device, cfg);
       savePollResult(device.id, data);
+      saveNmcInfo(device.id, data.nmc);
       if (data.reachable && data.model_snmp) {
         const part = lookupPartNumber(data.model_snmp);
         if (part) autoFillPartNumber(device.id, part);
@@ -668,6 +671,7 @@ function pollSingleDevice(deviceId) {
   if (!cfg || !cfg.security_name) return Promise.reject(new Error('SNMP not configured'));
   return pollDevice(device, cfg).then(data => {
     savePollResult(device.id, data);
+    saveNmcInfo(device.id, data.nmc);
     if (data.reachable && data.model_snmp) {
       const part = lookupPartNumber(data.model_snmp);
       if (part) autoFillPartNumber(device.id, part);

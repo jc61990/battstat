@@ -477,6 +477,13 @@ module.exports = {
 
   // Auto-fill the part_number field if blank and we have a known model match.
   // Called from the poller after each successful poll -- never overwrites existing values.
+  // Management card details from sysDescr. Kept on the device (not per poll) and written only when they change.
+  saveNmcInfo(deviceId, n) {
+    if (!n) return;
+    db.prepare(`UPDATE devices SET sys_descr=?,nmc_model=?,nmc_serial=?,nmc_firmware=?,nmc_aos=?,nmc_boot=? WHERE id=? AND sys_descr<>?`)
+      .run(n.sys_descr, n.nmc_model, n.nmc_serial, n.nmc_firmware, n.nmc_aos, n.nmc_boot, deviceId, n.sys_descr);
+  },
+
   autoFillPartNumber(deviceId, partNumber) {
     if (!partNumber) return;
     db.prepare(

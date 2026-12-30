@@ -113,7 +113,9 @@ function daysUntil(dateStr) {
 
 function fmtDate(str) {
   if (!str) return '—';
-  const d = new Date(str);
+  // a plain YYYY-MM-DD is a calendar day: new Date() would read it as UTC and show the day before in the US
+  const m = typeof str === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(str);
   if (isNaN(d)) return str;
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
@@ -656,7 +658,7 @@ function exportDevicesXlsx() {
     if (siteF && String(d.site_id) !== String(siteF)) return false;
     if (search) {
       const hay = [d.name, d.ip, d.serial, d.model, d.floor,
-        p?.model_snmp, p?.serial_snmp, d.part_number].join(' ').toLowerCase();
+        p?.model_snmp, p?.serial_snmp, d.part_number, d.nmc_model, d.nmc_firmware, d.nmc_serial].join(' ').toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;
@@ -677,6 +679,7 @@ function exportDevicesXlsx() {
       case 'ip':     av = a.ip.split('.').map(n=>n.padStart(3,'0')).join('.'); bv = b.ip.split('.').map(n=>n.padStart(3,'0')).join('.'); break;
       case 'replace':av = a.battery_installed||'z'; bv = b.battery_installed||'z'; break;
       case 'model':  av = (pa?.model_snmp||a.model||'').toLowerCase(); bv = (pb?.model_snmp||b.model||'').toLowerCase(); break;
+      case 'nmc': { const k = x => `${x.nmc_model} ${x.nmc_firmware}`.trim(); if (!k(a) || !k(b)) return !k(a) - !k(b); return _sortDir * k(a).localeCompare(k(b), undefined, { numeric: true }); }
       default: return 0;
     }
     if (av < bv) return -_sortDir;
@@ -711,7 +714,11 @@ function exportDevicesXlsx() {
       'Last Transfer':    p?.last_xfer_reason || '',
       'Last Polled':      p?.polled_at ? new Date(p.polled_at * 1000).toLocaleString() : '',
       'SNMP Version':     d.snmp_version || '',
-      'Firmware':         p?.firmware || '',
+      'UPS Firmware':     p?.firmware || '',
+      'NMC Model':        d.nmc_model || '',
+      'NMC Firmware':     d.nmc_firmware || '',
+      'NMC AOS':          d.nmc_aos || '',
+      'NMC Serial':       d.nmc_serial || '',
       'Notes':            d.notes || '',
     };
   });
@@ -732,7 +739,7 @@ function renderDeviceTable() {
     if (siteF && String(d.site_id) !== String(siteF)) return false;
     if (search) {
       const hay = [d.name, d.ip, d.serial, d.model, d.floor,
-        p?.model_snmp, p?.serial_snmp, d.part_number].join(' ').toLowerCase();
+        p?.model_snmp, p?.serial_snmp, d.part_number, d.nmc_model, d.nmc_firmware, d.nmc_serial].join(' ').toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;
@@ -754,6 +761,7 @@ function renderDeviceTable() {
       case 'replace':
       case 'installed': av = a.battery_installed || 'z'; bv = b.battery_installed || 'z'; break;
       case 'model': av = (pa?.model_snmp || a.model || '').toLowerCase(); bv = (pb?.model_snmp || b.model || '').toLowerCase(); break;
+      case 'nmc': { const k = x => `${x.nmc_model} ${x.nmc_firmware}`.trim(); if (!k(a) || !k(b)) return !k(a) - !k(b); return _sortDir * k(a).localeCompare(k(b), undefined, { numeric: true }); }
       default: return 0;
     }
     if (av < bv) return -_sortDir;
@@ -772,7 +780,7 @@ function renderDeviceTable() {
 
   const tbody = document.getElementById('device-tbody');
   if (!devs.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="17">No devices match current filters</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="18">No devices match current filters</td></tr>`;
     return;
   }
 
@@ -797,6 +805,7 @@ function renderDeviceTable() {
       <td>${fmtInstalled(d.battery_installed)}</td>
       <td>${replacePill(d)}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p?.model_snmp || d.model || '')}">${esc(p?.model_snmp || d.model || '—')}</td>
+      <td style="white-space:nowrap">${d.nmc_model || d.nmc_firmware ? `${esc(d.nmc_model || 'Unknown')}<div style="font-size:11px;color:var(--text2)">${d.nmc_firmware ? 'v' + esc(d.nmc_firmware) : ''}</div>` : '—'}</td>
       <td class="mono" style="font-size:11px">${esc(d.part_number || '—')}</td>
       <td class="last-seen">${fmtTs(p?.polled_at)}</td>
       <td onclick="event.stopPropagation()">
@@ -909,9 +918,16 @@ function openDrawer(deviceId) {
       <div class="dp-row"><span class="dp-key">Model</span><span class="dp-val">${esc(p?.model_snmp || d.model || '—')}</span></div>
       <div class="dp-row"><span class="dp-key">Serial (manual)</span><span class="dp-val mono">${esc(d.serial || '—')}</span></div>
       <div class="dp-row"><span class="dp-key">Serial (SNMP)</span><span class="dp-val mono">${esc(p?.serial_snmp || '—')}</span></div>
-      <div class="dp-row"><span class="dp-key">Firmware</span><span class="dp-val mono">${esc(p?.firmware || '—')}</span></div>
+      <div class="dp-row"><span class="dp-key">UPS firmware</span><span class="dp-val mono">${esc(p?.firmware || '—')}</span></div>
       <div class="dp-row"><span class="dp-key">Replacement part #</span><span class="dp-val mono">${esc(d.part_number || '—')}</span></div>
     </div>
+
+    ${d.sys_descr ? `<div class="dp-sec">
+      <div class="dp-sec-title">Network management card</div>
+      ${d.nmc_model || d.nmc_firmware ? [['Model', d.nmc_model], ['Firmware', d.nmc_firmware], ['Operating system (AOS)', d.nmc_aos], ['Boot monitor', d.nmc_boot], ['Serial', d.nmc_serial]]
+        .filter(r => r[1]).map(r => `<div class="dp-row"><span class="dp-key">${r[0]}</span><span class="dp-val mono">${esc(r[1])}</span></div>`).join('')
+        : `<div class="dp-row"><span class="dp-key">Reported as</span><span class="dp-val" style="overflow-wrap:anywhere">${esc(d.sys_descr)}</span></div>`}
+    </div>` : ''}
 
     <div class="dp-sec">
       <div class="dp-sec-title">Network &amp; location</div>
@@ -1412,6 +1428,7 @@ function connectWs() {
         for (const item of data) {
           const prevPoll = state.polls[item.device_id];
           const prevStatus = prevPoll ? battStatus(prevPoll, state.devices.find(d => d.id === item.device_id)) : null;
+          if (item.nmc) { const dv = state.devices.find(d => d.id === item.device_id); if (dv) Object.assign(dv, item.nmc); }
           state.polls[item.device_id] = { ...item, polled_at: Math.floor(Date.now() / 1000) };
           const newStatus = battStatus(state.polls[item.device_id], state.devices.find(d => d.id === item.device_id));
           // Fire notification if status changed to something worse

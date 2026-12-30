@@ -2,7 +2,7 @@
 
 Self-hosted UPS battery health dashboard. Polls UPS devices via SNMP, displays live battery status, runtime, power readings, and diagnostic data. Supports multi-site management, role-based access control with per-role site restrictions, local users, LDAP / Active Directory authentication, and email alerting.
 
-**Current version: 1.19.0**
+**Current version: 1.20.0**
 
 ---
 
@@ -289,6 +289,12 @@ sudo bash /opt/battstat/uninstall.sh --purge     # uninstall + delete DB
 ---
 
 ## Changelog
+
+### 1.20.0
+- **Network management card (NMC) details**: model and running firmware are read from the standard SNMP description field, which was already part of every poll (no extra network traffic). New sortable **NMC** column on All Devices; model, firmware, AOS, boot monitor and serial in the device panel; also searchable and in the Excel export. Works for APC cards; other vendors show their raw description in the device panel.
+- The existing "Firmware" field is now labelled **UPS firmware**, since it is the UPS's own version and not the card's.
+- Fix: the device panel showed the battery install date one day early in US time zones.
+- Migration 25: `sys_descr` and `nmc_*` columns on `devices`.
 
 ### 1.19.0
 - **LDAP -> Test connection** button: checks the server, the Bind DN account and the directory search using the values in the form, so a new bind password can be tested before saving. **Test user** works with just a username (locked, disabled, expired, password last changed) or with a password for a full sign-in test. Each step shows pass/fail in plain language. Tests are rate-limited and audit-logged; the stored bind password is never sent to a changed server or Bind DN.
